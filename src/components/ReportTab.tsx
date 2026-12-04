@@ -741,7 +741,7 @@ export default function ReportTab() {
       const headers = [
         "ID", "Name", "Dept",
         "Total", "W.Off", "Hol", "Leave", "Abs", "Present", "DD", "Late",
-        "Basic", "Advance Ded.", "SLD", "Late Ded. (25%)", "Gross Salary"
+        "Basic", "Advance Ded.", "SLD", "Per Day Salary", "Late Ded. (25%)", "Gross Salary"
       ];
 
       const rowInputs = filteredReport.map((r) => {
@@ -765,6 +765,7 @@ export default function ReportTab() {
             c.basic.toLocaleString(),
             c.advance.toLocaleString(),
             Math.round(c.sld).toLocaleString(),
+            Math.round(c.perDaySalary).toLocaleString(),
             Math.round(c.lateDeduction).toLocaleString(),
             Math.round(c.grossSalary).toLocaleString(),
           ],
@@ -787,8 +788,8 @@ export default function ReportTab() {
           9: { textColor: [37, 99, 235], fontStyle: 'bold' }, // DD
           10: { textColor: [217, 119, 6], fontStyle: 'bold' }, // Late
           12: { textColor: [220, 38, 38] }, // Advance Ded
-          14: { textColor: [220, 38, 38] }, // Late Ded
-          15: { textColor: [5, 150, 105], fontStyle: 'bold' } // Gross Salary
+          15: { textColor: [220, 38, 38] }, // Late Ded
+          16: { textColor: [5, 150, 105], fontStyle: 'bold' } // Gross Salary
         }
       });
     }
@@ -989,6 +990,7 @@ export default function ReportTab() {
                           <th className="sticky top-0 z-20 bg-neutral-900/95 backdrop-blur-sm text-right py-3 px-2 font-medium border-b border-neutral-700">Basic</th>
                           <th className="sticky top-0 z-20 bg-neutral-900/95 backdrop-blur-sm text-right py-3 px-2 font-medium border-b border-neutral-700">Advance Ded.</th>
                           <th className="sticky top-0 z-20 bg-neutral-900/95 backdrop-blur-sm text-right py-3 px-2 font-medium border-b border-neutral-700">SLD</th>
+                          <th className="sticky top-0 z-20 bg-neutral-900/95 backdrop-blur-sm text-right py-3 px-2 font-medium border-b border-neutral-700">Per Day Salary</th>
                           <th className="sticky top-0 z-20 bg-neutral-900/95 backdrop-blur-sm text-right py-3 px-2 font-medium border-b border-neutral-700">Late Ded. (25%)</th>
                           <th className="sticky top-0 z-20 bg-neutral-900/95 backdrop-blur-sm text-right py-3 px-2 font-medium border-b border-neutral-700">Gross Salary</th>
                         </>
@@ -1182,6 +1184,9 @@ export default function ReportTab() {
                               <td className="py-2 px-2 text-right text-neutral-300 border-b border-neutral-800">
                                 ₹{Math.round(cTotals?.sld ?? (payableSalary - (deductions[r.employeeId]?.advance || 0))).toLocaleString()}
                               </td>
+                              <td className="py-2 px-2 text-right text-neutral-300 border-b border-neutral-800">
+                                ₹{Math.round(cTotals?.perDaySalary ?? salary.perDaySalary).toLocaleString()}
+                              </td>
                               <td className="py-2 px-2 text-right text-red-400 border-b border-neutral-800">
                                 ₹{Math.round(cTotals?.lateDeduction ?? lateDeduction).toLocaleString()}
                               </td>
@@ -1202,7 +1207,7 @@ export default function ReportTab() {
               </tbody>
               <tfoot className="sticky bottom-0 z-20 bg-neutral-900 shadow-[0_-1px_0_rgba(64,64,64,1)]">
                 <tr>
-                  <td colSpan={reportType === 'attendance' ? 3 + days.length : (reportType === 'totals' ? 15 : 11)} className="py-3 px-2 text-right text-neutral-400 font-medium">
+                  <td colSpan={reportType === 'attendance' ? 3 + days.length : (reportType === 'totals' ? 16 : 11)} className="py-3 px-2 text-right text-neutral-400 font-medium">
                     {reportType === 'attendance' ? '' : (reportType === 'late' ? 'Summary' : 'Total Net Salary')}
                   </td>
                   {reportType !== 'attendance' && (
