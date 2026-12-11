@@ -1,180 +1,25 @@
-# Context
+# Memory Bank — Context
 
-- **OPD Consultation Pad: Auto-save Draft by Default & Removed Save Draft Button**:
-  - Removed the manual "Save Draft" button from `src/components/doctor/ConsultationPad.tsx`.
-  - Replaced it with an unobtrusive live auto-save draft status indicator (`Draft auto-saved` / `Saving draft...`).
-  - `src/app/doctor/page.tsx`:
-    - Updated `handlePrescriptionChange` to immediately update the in-memory Zustand store optimistically on each keystroke or change.
-    - Added debounced (600ms) sync to the Supabase API `updateVisit` endpoint, eliminating excessive network requests while guaranteeing background persistence.
-    - Added `flushPendingSave` to instantly flush pending draft saves when switching patients, completing a consultation, or unmounting the page.
+## Current state
+Next.js 16 App Router app (Next.js dashboard shell at `/`, `/opd`, `/doctor`, `/attendance`, `/apt`, etc.) with Supabase backend (`src/lib/supabaseAdmin.ts` server client, service role). Existing `appointments` table serves OP queue appointments.
 
-- **OPD Consultation Pad: Added 'History' field placed directly after Chief Complaints**:
-  - `src/types/opd.ts`: Added `history?: string` to `Prescription` interface, defaulted `history: ""` in `createEmptyPrescription()`, added `"history"` right after `"chiefComplaints"` in `DEFAULT_FORMAT_CONFIG.sectionOrder`, ensured `getMergedFormatConfig()` places `"history"` immediately after `"chiefComplaints"`, and mapped `history: "History"` in `DEFAULT_SECTION_HEADINGS`.
-  - `src/data/consultationTerms.ts`: Added `HISTORY_TERMS` list for common clinical comorbidities, allergic, surgical, and habit history terms.
-  - `src/components/doctor/ConsultationPad.tsx`: Added collapsible `History` section right below `Chief Complaints` with newline-mode autocomplete and clinical suggestions.
-  - `src/components/doctor/PrescriptionPreview.tsx`: Added `history` section renderer right after `chiefComplaints`.
-  - `src/components/doctor/VisitHistory.tsx`: Added `History` display to past visit cards directly below `Chief Complaints`.
-  - `src/lib/exportPrescriptionDocx.ts`: Added `history` section builder to Word document export.
-  - `src/app/api/opd-options/route.ts` & `src/lib/store.ts` & `src/hooks/useOpdApi.ts`: Added dynamic extraction and storage for historic history suggestions.
-  - `src/app/doctor/page.tsx`: Connected `VisitHistory` via an interactive past visits toggle button allowing doctors to review previous visits and load past prescriptions.
+## Recent changes (2026-12-11)
+Added standalone MR (Medical Representative) appointment feature, completely outside the app dashboard layout/nav:
 
-- **Bill printout: no payment split, smaller services table** (`add-bill-modal/print.ts`):
-  - Removed the "Paid by Cash" / "Paid Online" / "Balance Due" rows from the printed bill and dropped `paidCash`/`paidOnline` from `buildBillPrintHtml`. The cash/online split is still captured in the Add Bill modal and saved on the bill record — it is just not printed.
-  - Shrank the services (items) table: body font 13px -> 11px, header font 12px -> 10px, header padding 10px/12px -> 7px/10px, item cell padding 8px/12px -> 5px/10px. Summary rows (Gross, Advance, Concession, Net, amount in words) keep their existing sizes.
+- `migrations/20261211_create_mr_appointments.sql` — new tables `mr_profiles` (phone-keyed profile entered once) and `mr_appointments` (one row per check-in, linked to profile). No company dependency; works standalone.
+- `src/types/mr.ts` — `MrProfile`, `MrAppointment`, `MrLookupResult`, `MrCheckInResult` types.
+- `src/app/api/mr-appointments/route.ts` — `GET ?phone=` (lookup profile + history) and `POST` (upsert profile by phone + insert check-in) using `supabaseAdmin`.
+- `src/app/mr-appointment/layout.tsx` — standalone layout (no AppHeader / nav / company context).
+- `src/app/mr-appointment/page.tsx` — client page: phone lookup → first-time registration form or returning-MR welcome → check-in saved to DB → check-in history + check-in again.
+- `schema.json` — documented `mr_profiles` and `mr_appointments` tables.
 
-- **Add Bill modal: save-then-print + input order** (Inpatients page `/`):
-  - Removed the separate "Print Bill" button; the submit button is now "Save & Print Bill" / "Update & Print Bill" and prints automatically once the save succeeds (nothing prints if the save fails).
-  - `print.ts`: added `openPendingPrintWindow()` — the print tab is opened synchronously on click (while the user gesture is still trusted) and `openBillPrintWindow(html, targetWindow)` fills it in after the await, so popup blockers do not swallow the printout. Print is triggered via `onload` with a guarded timeout fallback.
-  - `BillItemInputRow`: Qty now sits directly after Item / Description, with Rate after it (order: Description -> Qty -> Rate -> line amount).
+Page: `/mr-appointment` (not added to AppHeader nav, per "completely out of the original app layout" requirement).
 
-- **IPD bill: DOA/DOD times + cash/online payment split** (Inpatients page `/`):
-  - `Bill` type gained `dischargeTime`, `paidCash`, `paidOnline`; `Patient` gained `dischargeTime`.
-  - `add-bill-modal/utils.ts`: new `formatDisplayTime` (24h -> "hh:mm AM/PM"), `formatDisplayDateTime`, `toTimeInputValue`, `currentTimeValue` helpers.
-  - `print.ts`: DOA now prints `admissionDate + admissionTime`, DOD prints the bill's `dischargeDate + dischargeTime`; summary adds "Paid by Cash" / "Paid Online" rows and a "Balance Due" row when the split is short of the net amount.
-  - `AddBillModal`: Discharge Date/Time are a 2-column pair (time defaults to the bill's, then the patient's, then now); new `PaymentSplitSection.tsx` with Cash + Online inputs, an "All cash" shortcut, and a live Collected / Balance / Excess indicator. Both values are saved on the bill and passed to the printout.
-  - Persistence: `patient_bills.discharge_time`, `patient_bills.paid_cash`, `patient_bills.paid_online`, `patients.discharge_time` (migration appended to `sql_command.sql`, columns added to `schema.json`). Writes degrade gracefully via `isMissingColumnError` in `api/patients/_utils.ts` (retry without the new columns) so billing keeps working until the migration is applied.
-  - Discharging from the patients table now records the discharge time; discharged/admitted tables show the time under the date.
+## Verification
+- `tsc --noEmit`: clean
+- `eslint` on new files: clean
+- `schema.json`: valid JSON
 
-- **API loading states on Inpatients page** (`/`, PR #6):
-  - Replaced the plain "Loading patients..." text with a shimmering `PatientsTableSkeleton` (rendered while the initial `/api/patients` fetch is in flight and the list is empty).
-  - `AddPatientModal`: submit is now async — shows a spinner ("Saving…") on the submit button, disables Cancel, and stays open on save failure (page's `handleSavePatient` rethrows after surfacing the error). Ward/Doctor dropdowns show "Loading wards…/Loading doctors…" while `/api/ipd/wards` + `/api/ipd/doctors` are in flight.
-  - `AdmittedPatientsTable`: new `dischargingId` prop — the Discharge menu item shows a spinner ("Discharging…") and is disabled during the discharge PUT.
-  - `AddBillModal`: new `isSaving` prop — Save button shows spinner + Print/Cancel disabled during bill save; double-submit guarded. Bill No badge shows a spinner while `/api/bills/next-no` is fetching. `WardPackageSection` gets `isLoading` — select shows "Loading packages…" while `/api/ipd/services` loads.
-  - Advance modal (inline in page): "Save Advance" shows spinner + disables Cancel while POSTing `/api/patients/[id]/advances`.
-  - Spinners use `Loader2` from lucide-react with `animate-spin`.
-  - Removed two now-unused `react-hooks/set-state-in-effect` eslint-disable directives in `AddBillModal`/`AddPatientModal`.
-
-- **Post-discharge billing in Inpatients page**:
-  - Added `onAddBill` prop to `DischargedPatientsTable.tsx` with a "+ Add Bill" button rendered for every discharged patient row (in the Total Bill column, styled to match the admitted table).
-  - Wired it in `src/app/page.tsx` to the existing `openBillModal` handler, so the shared `AddBillModal` opens for discharged patients; bills save through the same `/api/patients/[id]/bills` endpoint (no patient-status restriction).
-  - `AddBillModal` already defaults the bill's discharge date to the patient's `dischargeDate`, so post-discharge bills pre-fill correctly.
-
-- **IPD Master & Billing Integration**:
-  - Added full IPD Master management (`/ipd-master`) with dynamic backend endpoints for hospital info, wards, services, and doctors in Supabase (`ipd_hospital_info`, `ipd_wards`, `ipd_services`, `ipd_doctors`).
-  - Added auto-generated serial `bill_no` to `patient_bills` in Supabase (starting from `3000`, e.g. `3000`, `3001`, ...) and mapped in `_utils.ts` and `[id]/bills/route.ts`.
-  - Updated Add Patient Admission modal (`AddPatientModal.tsx`) to dynamically populate Ward and Ref. Doctor dropdowns from IPD master with auto-selection when single entries exist.
-  - Added `doctor_name` persistence to `patients` table.
-  - Updated Add Bill modal (`AddBillModal.tsx`) to dynamically pull services from IPD master and dynamically generate Ward Packages based on shared service prefixes, completely removing hardcoded constants (`BILLABLE_ITEMS`, `WARD_BILL_PACKAGES`).
-  - Updated bill print layout (`print.ts`) to render hospital name, address, email, and phones from IPD master, along with IP number, doctor name, and patient age.
-  - Defaulted discharge date to today's date in Add Bill modal.
-  - Standardized date rendering to `DD-MM-YYYY` format across bill printouts, patient cards, and patient tables.
-  - Updated bill printout labels from Admission/Discharge to `DOA`/`DOD` and added Indian numbering amount-to-words conversion for Net Payable amount.
-  - Added letterhead print support for Final Bills (omits hospital info header and adds top letterhead clearance spacer) and added `Bill No` display to printouts.
-  - Added `/api/bills/next-no` endpoint to pre-fetch upcoming sequential bill numbers (starting from `3000`) in the Add Bill modal so new bills display and print the Bill No even before save.
-  - Set starting IP number sequence to `2815/yyyy` (e.g. `2815/2026`).
-
-- Added `ipNumber` field (format: `NNNN/yyyy`, e.g. `2818/2026`) to the patient admission flow:
-  - **Database**: Added `ip_number TEXT` nullable column to `patients` table in Supabase
-  - **Type**: Added optional `ipNumber?: string` to `Patient` interface in `src/types/patient.ts`
-  - **API POST** (`src/app/api/patients/route.ts`): `toInsertPayload` now includes `ip_number`
-  - **API PUT** (`src/app/api/patients/[id]/route.ts`): `toUpdatePayload` now includes `ip_number`
-  - **Row mapper** (`src/app/api/patients/_utils.ts`): `mapPatientRow` maps `row.ip_number` → `ipNumber`
-  - **Form** (`src/components/AddPatientModal.tsx`): Added optional "IP Number" input in the Clinical & Admission section with format hint and HTML5 pattern validation
-
-- Implemented full Frontdesk & Doctor OPD module (frontend-only with localStorage/Zustand persistence):
-  - **Types**: Added `src/types/opd.ts` with `OpdPatient`, `OpdVisit`, `Vitals`, `OpdBill`, `Prescription`, `MedicineEntry`, `TestEntry`, `CustomSection`, `PrescriptionFormatConfig` types
-  - **Seed Data**: Added `src/data/opdSeedData.ts` with pulmonology-only generic medicine names, tests, diagnoses, and OPD billing quick services
-  - **Store**: Extended `src/lib/store.ts` with OPD slice — patients, visits, billing counter, prescription format, custom autocomplete lists, prescription templates
-  - **Frontdesk Page** (`/opd`): 4-step wizard (Search → Register → Billing → Vitals) with stepper UI, queue sidebar
-    - `src/app/opd/page.tsx` — page shell with step orchestration
-    - `src/components/opd/PatientSearch.tsx` — name/phone search with returning-patient badges
-    - `src/components/opd/PatientRegistration.tsx` — registration form with search carry-forward
-    - `src/components/opd/OpdBilling.tsx` — service line items, quick-add, concession, payment mode, print
-    - `src/components/opd/opdPrint.ts` — OPD bill print HTML builder
-    - `src/components/opd/VitalsEntry.tsx` — vital signs with color-coded normal-range indicators, auto BMI
-    - `src/components/opd/OpdQueue.tsx` — today's queue grouped by status with revenue summary
-  - **Doctor Page** (`/doctor`): Queue panel + consultation workspace with tabs
-    - `src/app/doctor/page.tsx` — page with patient queue and consultation workspace
-    - `src/components/doctor/ConsultationPad.tsx` — collapsible sections for complaints, diagnosis, tests, medicines (autocomplete), next visit, custom sections, templates
-    - `src/components/doctor/PrescriptionFormatSettings.tsx` — section reorder, visibility, rename, clinic header
-    - `src/components/doctor/PrescriptionPreview.tsx` — print-ready preview respecting format config
-    - `src/components/doctor/VisitHistory.tsx` — past visits with expand/copy-to-current
-    - `src/lib/exportPrescriptionDocx.ts` — DOCX export using `docx` library
-  - **Navigation**: Added Frontdesk and Doctor links to `src/components/AppHeader.tsx` sidebar
-  - Verified with `npm run typecheck` (passes)
-- Replaced the Rotational Shifts delete browser prompt in `src/components/ShiftTab.tsx` with an in-page confirmation modal that shows the employee, shift, time, and date range before deleting.
-- Improved `/attendance` mobile responsiveness across `src/app/attendance/page.tsx` and the attendance tab components:
-  - kept the main attendance tab switcher horizontally scrollable on small screens
-  - converted dense employee, shift-rotation, and punch-upload tables into mobile card layouts while preserving desktop tables
-  - stacked tab headers, forms, filters, and action buttons for `Employees`, `Week Off`, `Holiday`, `Leave`, `Shift`, `Report`, and `Punch Upload`
-  - added a mobile hint and safer stacked controls for the wide monthly report grid
-- Improved `/apt` mobile responsiveness across `src/app/apt/page.tsx` and `src/components/apt/`:
-  - reduced outer page/form padding for narrow screens
-  - made date tabs horizontally scrollable instead of forcing page overflow
-  - switched the appointments list to stacked mobile cards below `md` while keeping the table on larger screens
-  - kept export/share actions and inline transfer controls usable on small screens
-- Reworked the authenticated app shell in `src/components/AppHeader.tsx` and `src/app/layout.tsx`:
-  - decluttered the top header into a compact sticky bar with brand, user email, and sign-out
-  - moved primary route links into a dedicated desktop sidebar plus a mobile slide-out drawer
-  - added route entries for Attendance, Inpatients, Appointments, Company Profile, and Discharge Card
-- Updated responsive layout support in `src/app/globals.css` and `src/app/attendance/page.tsx`:
-  - introduced `--app-header-height` so sticky page-level nav can sit below the global header
-  - adjusted the Attendance tabs sticky offset to work inside the new shell on desktop and mobile
-- Center-aligned appointments PDF table cell content in `src/app/apt/page.tsx` by setting both horizontal and vertical alignment for header and body cells.
-- Adjusted appointments PDF table styling in `src/app/apt/page.tsx` to use uniform `0.2` cell padding on all sides and explicit all-side cell borders for both header and body cells.
-- Updated `/apt` appointment row actions to use icon-only buttons instead of text labels in `src/components/apt/AppointmentTable.tsx`, with accessible `aria-label` and `title` text preserved.
-- Tightened appointments PDF row spacing in `src/app/apt/page.tsx` by removing vertical cell padding from exported table rows while keeping horizontal padding.
-- Updated appointments list ordering and numbering:
-  - added `S.No` serial numbering to the appointments table on `/apt` and to the exported/shared PDF
-  - changed per-date sorting so `cancelled` appointments are rendered at the bottom of each date list while other statuses remain above them
-- Enhanced the appointments date-tab summary and PDF export:
-  - active date header now shows total, confirmed, cancelled, and not-confirmed counts above the appointments table
-  - exported/shared appointments PDF now includes the same count summary plus a `Status` column with status-specific visual highlighting for confirmed, cancelled, and not confirmed rows
-- Refactored `src/app/apt/page.tsx` to reduce page size by extracting the appointments UI into focused components under `src/components/apt/`:
-  - `AppointmentForm.tsx`
-  - `AppointmentAlerts.tsx`
-  - `AppointmentTabs.tsx`
-  - `AppointmentTable.tsx`
-  - `TransferConfirmModal.tsx`
-  - shared `types.ts` and `utils.ts`
-- Kept `src/app/apt/page.tsx` as the owner of appointments state, derived data, API calls, validation, export/share handlers, and transfer/status actions while moving presentation into reusable components.
-- Verified the refactor with `npm run -s typecheck` (passes).
-- Implemented backend for appointments:
-  - Added `GET/POST` in `src/app/api/appointments/route.ts`
-  - Added transfer update `PUT` in `src/app/api/appointments/[id]/route.ts`
-- Updated `src/app/apt/page.tsx` to use backend APIs with `companyId` (instead of localStorage) while keeping duplicate detection and modal-based transfer flow.
-- Updated `src/app/apt/page.tsx` saved appointments display to group records by `appointment.date` and render only saved dates as selectable tabs, showing appointments for the active date instead of one flat table across all dates.
-- Added per-date `Export PDF` and `Share` actions to `src/app/apt/page.tsx`, generating a date-specific appointments PDF from the active tab and using Web Share file sharing when supported.
-- Added stricter phone-number handling to `src/app/apt/page.tsx` with field-level and submit-time validation for empty, letter, invalid-character, too-short, too-long, repeated-digit, and malformed mobile numbers, while normalizing common formatted input and `91` country-code values before save/duplicate checks.
-- Extended appointments with persisted `status` support (`pending`, `confirmed`, `cancelled`, `not_confirmed`) across `src/app/api/appointments/route.ts`, `src/app/api/appointments/[id]/route.ts`, `src/app/apt/page.tsx`, `schema.json`, and `sql_command.sql`.
-- Added row-level appointment actions in `src/app/apt/page.tsx`: `Transfer` with inline date selection, plus `Confirm`, `Cancel`, and `Not Confirm` buttons that update the saved appointment status and display a status badge in the date-tab table.
-- Updated `schema.json` with an `appointments` table definition (`id`, `company_id`, `name`, `phone`, `place`, `appointment_date`, timestamps).
-- Replaced browser `window.confirm` transfer prompt on `src/app/apt/page.tsx` with an in-page modal for duplicate appointment date transfer confirmation (`Cancel` / `Transfer` actions), preserving existing duplicate rules and localStorage behavior.
-- Added new frontend-only appointments page at `src/app/apt/page.tsx` with fields `name`, `phone number`, `place`, and `appointment date`.
-- Implemented duplicate detection on patient identity (`name + phone + place`) using localStorage persistence:
-  - same patient + same date is blocked as duplicate
-  - same patient + different date prompts transfer confirmation and updates existing entry date if confirmed
-- Added a header navigation link to `/apt` in `src/components/AppHeader.tsx`.
-- Updated `src/components/ReportTab.tsx` totals calculations to auto-deduct late salary as `25% of per-day salary` for each late punch-in day, and removed manual late-deduction entry in the totals table.
-- Applied the same automatic `Late Ded. (25%)` value in totals PDF export and total net salary/footer calculations for consistency between UI and export.
-- Verified the change with `npm run typecheck` (passes).
-- Added a search filter in `src/components/ReportTab.tsx` (name/employee ID/department) and clickable row selection highlighting for employee rows in the report table.
-- Updated `src/components/LeaveTab.tsx` to initialize `selectedDate` from shared localStorage key `attendance-report-period` and persist month/year back on date changes, so Attendance opens the same month selected in Reports.
-- Added localStorage persistence for the Reports period selector in `src/components/ReportTab.tsx` using key `attendance-report-period`, so selected month/year (for example January) is restored after page refresh.
-- Updated `src/components/ReportTab.tsx` so Attendance and Totals reports calculate per-day salary using the selected month's actual day count (`new Date(year, month + 1, 0).getDate()`) instead of a fixed 30-day divisor.
-- Applied the month-based salary values consistently in table rendering, PDF export, and total net salary/footer calculations for `attendance` and `totals` report types.
-- Verified the change with `npm run -s typecheck` (passes).
-- Renamed the main attendance nav tab label from `Leaves` to `Attendance` in `src/app/attendance/page.tsx`.
-- Reworked `src/components/LeaveTab.tsx` daily flow to remove substitute modal and add direct per-employee actions for `Leave`, `Absent`, `Present`, and `Double Duty`, with API-backed persistence.
-- Extended frontend state/types in `src/lib/types.ts` and `src/lib/store.ts` with `absentRecords`, `presentRecords`, and `doubleDutyRecords`.
-- Added backend APIs for new status records:
-  - `src/app/api/absent-records/route.ts`
-  - `src/app/api/absent-records/[id]/route.ts`
-  - `src/app/api/present-records/route.ts`
-  - `src/app/api/present-records/[id]/route.ts`
-  - `src/app/api/double-duty-records/route.ts`
-  - `src/app/api/double-duty-records/[id]/route.ts`
-- Updated `src/app/api/leave-records/route.ts` to remove substitute handling from leave records.
-- Updated reports in `src/components/ReportTab.tsx` and shared computation in `src/lib/store.ts` so leave/absent/present/double-duty records are included in totals, day cells, and DD counts.
-- Updated `schema.json` by removing `substitute_employee_id` from `leave_records` and adding `absent_records`, `present_records`, and `double_duty_records` table definitions.
-- Verified current code with `npm run -s typecheck` (passes).
-
-- Updated night-shift punch processing so rotational night shifts use the configured shift start/end timing window to choose the closest punch-in and punch-out across the shift date and next date, rather than fixed first/second punch ordering.
-- Added long-press support on the hamburger (☰) icons in `src/components/AppHeader.tsx` (both mobile and desktop): a 700ms press navigates to the new `/calcy` page; a quick click still opens/closes navigation as before.
-- Added new `Calcy` page at `src/app/calcy/page.tsx` — a frontend-only account manager with localStorage persistence (`calcy-accounts`, `calcy-transactions`):
-  - Dashboard showing all account balances at once (grid of cards + total balance)
-  - Account management: create, rename (inline edit), delete
-  - Add transaction form with account selector dropdown, credit/debit toggle, amount, description, date
-  - Transaction history table with account filter dropdown (All Accounts or specific account), showing date, account, type, description, amount, and delete action
-  - Remaining balance computed from transactions (credits add, debits subtract)
-  - Matches the app's dark theme (neutral-950)
+## Notes
+- Requires Supabase env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (same as existing app).
+- Migration SQL must be run against the Supabase database before the page can write data.
