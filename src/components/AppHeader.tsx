@@ -22,7 +22,7 @@ const NAV_LINKS = [
 ];
 
 // Routes that bypass authentication and the app shell (standalone pages).
-const PUBLIC_ROUTES: ReadonlyArray<string> = ["/mr-appointment"];
+const PUBLIC_ROUTES: ReadonlyArray<string> = ["/mr-appointment", "/mr-master"];
 
 export default function AppHeader({ children }: AppHeaderProps) {
   const [company, setCompany] = useState<Company | null>(null);

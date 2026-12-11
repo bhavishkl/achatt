@@ -1,0 +1,536 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+/* ============================================================
+   Types
+   ============================================================ */
+
+interface MRCheckIn {
+  id: string;
+  deviceId: string;
+  name: string;
+  company: string;
+  phone: string;
+  date: string; // YYYY-MM-DD
+  day: string;
+  checkedInAt: string; // ISO timestamp
+}
+
+interface MRMasterConfig {
+  dailyLimit: number;
+  weeklyAvailability: boolean[]; // index 0 = Sunday … 6 = Saturday
+  perDeviceDuplicateRestriction: boolean;
+}
+
+const DEFAULT_CONFIG: MRMasterConfig = {
+  dailyLimit: 5,
+  weeklyAvailability: [true, true, true, true, true, true, true],
+  perDeviceDuplicateRestriction: true,
+};
+
+const STORAGE_CHECKINS = "mr_master_checkins";
+const STORAGE_CONFIG = "mr_master_config";
+const STORAGE_DEVICE = "mr_master_device_id";
+
+/* ============================================================
+   Helpers
+   ============================================================ */
+
+const todayDate = () => new Date().toISOString().split("T")[0];
+const todayDayName = () =>
+  new Date().toLocaleDateString("en-IN", { weekday: "long" });
+const todayDayIndex = () => new Date().getDay(); // 0 = Sun … 6 = Sat
+const nowTime = () =>
+  new Date().toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+const getDeviceId = (): string => {
+  if (typeof window === "undefined") return "";
+  let id = localStorage.getItem(STORAGE_DEVICE);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(STORAGE_DEVICE, id);
+  }
+  return id;
+};
+
+const isWithinLast30Days = (dateStr: string) => {
+  const d = new Date(`${dateStr}T00:00:00`);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const diffMs = now.getTime() - d.getTime();
+  return diffMs >= 0 && diffMs <= 30 * 24 * 60 * 60 * 1000;
+};
+
+const normalize = (value: string) => value.trim().toLowerCase();
+
+/* ============================================================
+   Page
+   ============================================================ */
+
+export default function MRMasterPage() {
+  const deviceId = getDeviceId();
+
+  const [config, setConfig] = useState<MRMasterConfig>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_CONFIG);
+      return raw ? { ...DEFAULT_CONFIG, ...JSON.parse(raw) } : DEFAULT_CONFIG;
+    } catch {
+      return DEFAULT_CONFIG;
+    }
+  });
+
+  const [checkins, setCheckins] = useState<MRCheckIn[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_CHECKINS);
+      return raw ? (JSON.parse(raw) as MRCheckIn[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [form, setForm] = useState({ name: "", company: "", phone: "" });
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const date = todayDate();
+  const day = todayDayName();
+  const dayIndex = todayDayIndex();
+
+  const clearMessages = () => { setMessage(""); setError(""); };
+
+  const handleChange =
+    (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      setForm((prev) => ({ ...prev, [key]: e.target.value }));
+    };
+
+  /* ---- Config persistence ---- */
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_CONFIG, JSON.stringify(config));
+    } catch {
+      // ignore
+    }
+  }, [config]);
+
+  /* ---- Validation helpers ---- */
+  const todaysCheckins = checkins.filter((c) => c.date === date);
+  const todaysCount = todaysCheckins.length;
+
+  const isDeviceDuplicateToday = (phone: string) =>
+    todaysCheckins.some(
+      (c) => c.deviceId === deviceId && normalize(c.phone) === normalize(phone),
+    );
+
+  const phoneCheckinsLast30 = (phone: string) =>
+    checkins.filter(
+      (c) =>
+        normalize(c.phone) === normalize(phone) &&
+        isWithinLast30Days(c.date),
+    );
+
+  const isSameNameCompanyInLast30 = (
+    phone: string,
+    name: string,
+    company: string,
+  ) =>
+    phoneCheckinsLast30(phone).some(
+      (c) =>
+        normalize(c.name) === normalize(name) &&
+        normalize(c.company) === normalize(company),
+    );
+
+  const handleCheckIn = () => {
+    clearMessages();
+
+    const name = form.name.trim();
+    const company = form.company.trim();
+    const phone = form.phone.trim();
+
+    if (!name) {
+      setError("MR name is required.");
+      return;
+    }
+    if (!company) {
+      setError("Company is required.");
+      return;
+    }
+    if (!phone) {
+      setError("Phone number is required.");
+      return;
+    }
+
+    // 1. Weekly availability for today
+    if (!config.weeklyAvailability[dayIndex]) {
+      setError(
+        `Check-ins are not available on ${day}. Weekly availability is disabled for this day.`,
+      );
+      return;
+    }
+
+    // 2. Daily limit
+    if (config.dailyLimit > 0 && todaysCount >= config.dailyLimit) {
+      setError(
+        `Daily check-in limit of ${config.dailyLimit} for ${date} has been reached.`,
+      );
+      return;
+    }
+
+    // 3. Per-device duplicate restriction
+    if (config.perDeviceDuplicateRestriction && isDeviceDuplicateToday(phone)) {
+      setError(
+        "This device has already checked in with this phone number today.",
+      );
+      return;
+    }
+
+    // 4. Duplicate lookup: same phone + same name + same company in last 30 days
+    if (isSameNameCompanyInLast30(phone, name, company)) {
+      setError(
+        "A check-in with the same phone number, name and company already exists in the last 30 days.",
+      );
+      return;
+    }
+
+    // 5. Only 2 check-ins in last 30 days allowed per phone number
+    const recentCount = phoneCheckinsLast30(phone).length;
+    if (recentCount >= 2) {
+      setError(
+        `Maximum of 2 check-ins allowed in the last 30 days for this phone number (currently ${recentCount}).`,
+      );
+      return;
+    }
+
+    const entry: MRCheckIn = {
+      id: crypto.randomUUID(),
+      deviceId,
+      name,
+      company,
+      phone,
+      date,
+      day,
+      checkedInAt: new Date().toISOString(),
+    };
+
+    const next = [...checkins, entry];
+    try {
+      localStorage.setItem(STORAGE_CHECKINS, JSON.stringify(next));
+      setCheckins(next);
+      setForm({ name: "", company: "", phone: "" });
+      setMessage(
+        `Checked in for ${name} on ${date} (${day}) at ${nowTime()}.`,
+      );
+    } catch {
+      setError("Failed to save check-in to local storage.");
+    }
+  };
+
+  const handleSaveConfig = () => {
+    clearMessages();
+    try {
+      localStorage.setItem(STORAGE_CONFIG, JSON.stringify(config));
+      setMessage("Settings saved.");
+    } catch {
+      setError("Failed to save settings.");
+    }
+  };
+
+  const handleClearAll = () => {
+    if (
+      window.confirm(
+        "Clear all check-in records and reset settings from local storage?",
+      )
+    ) {
+      localStorage.removeItem(STORAGE_CHECKINS);
+      localStorage.removeItem(STORAGE_CONFIG);
+      localStorage.removeItem(STORAGE_DEVICE);
+      setCheckins([]);
+      setConfig(DEFAULT_CONFIG);
+      setMessage("All records cleared.");
+    }
+  };
+
+  const recentCheckins = [...checkins]
+    .sort((a, b) => b.checkedInAt.localeCompare(a.checkedInAt))
+    .slice(0, 10);
+
+  const toggleDay = (index: number) => {
+    const next = [...config.weeklyAvailability];
+    next[index] = !next[index];
+    setConfig((prev) => ({ ...prev, weeklyAvailability: next }));
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-10">
+      {/* Header */}
+      <div className="mb-8">
+        <div className="inline-flex items-center gap-2 rounded-xl bg-indigo-600/10 px-3 py-1.5 border border-indigo-600/30 text-xs font-semibold text-indigo-400 tracking-wide uppercase">
+          MR Master
+        </div>
+        <h1 className="mt-2 text-2xl font-bold text-white">MR Check-in Controls</h1>
+        <p className="mt-1 text-sm text-neutral-400">
+          Configure daily limits, weekly availability and duplicate restrictions.
+          Data is stored in local storage only.
+        </p>
+      </div>
+
+      {error && (
+        <div className="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+      {message && (
+        <div className="mb-6 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-sm text-indigo-300">
+          {message}
+        </div>
+      )}
+
+      {/* Settings card */}
+      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-6 sm:p-8 shadow-xl mb-8">
+        <h2 className="mb-4 text-sm font-semibold text-neutral-300 uppercase tracking-wider">
+          Controls
+        </h2>
+        <div className="space-y-4">
+          <div>
+            <label className="block mb-2 text-xs font-medium text-neutral-400">
+              Daily check-in limit
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="number"
+                min="0"
+                value={config.dailyLimit}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setConfig((prev) => ({ ...prev, dailyLimit: Number.isNaN(v) ? 0 : v }));
+                }}
+                className="w-24 rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <span className="text-sm text-neutral-500">
+                {config.dailyLimit === 0 ? "Unlimited" : `max per day`}
+              </span>
+            </div>
+          </div>
+
+          <div>
+            <label className="block mb-2 text-xs font-medium text-neutral-400">
+              Weekly availability (independent per day)
+            </label>
+            <div className="grid grid-cols-7 gap-2 text-xs">
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
+                (label, index) => (
+                  <div
+                    key={label}
+                    className="flex flex-col items-center gap-1"
+                  >
+                    <label className="text-neutral-400">
+                      <input
+                        type="checkbox"
+                        checked={config.weeklyAvailability[index]}
+                        onChange={() => toggleDay(index)}
+                        className="rounded border-neutral-700 bg-[#0b0c10] text-indigo-600 focus:ring-indigo-500"
+                      />
+                    </label>
+                    <span className={classNames(
+                      "text-[10px] font-medium",
+                      config.weeklyAvailability[index]
+                        ? "text-indigo-400"
+                        : "text-neutral-600",
+                    )}>
+                      {label}
+                    </span>
+                  </div>
+                ),
+              )}
+              <p className="mt-2 text-[11px] text-neutral-500">
+                {config.weeklyAvailability[dayIndex]
+                  ? `Today (${day}) is open for check-ins.`
+                  : `Today (${day}) is CLOSED for check-ins.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={config.perDeviceDuplicateRestriction}
+              onChange={(e) =>
+                setConfig((prev) => ({
+                  ...prev,
+                  perDeviceDuplicateRestriction: e.target.checked,
+                }))
+              }
+              className="rounded border-neutral-700 bg-[#0b0c10] text-indigo-600 focus:ring-indigo-500"
+            />
+            <label className="text-sm text-neutral-300 cursor-pointer">
+              Restrict duplicate check-ins per device (same phone, same device,
+              once per day)
+            </label>
+          </div>
+
+          <div className="pt-4 border-t border-neutral-800">
+            <button
+              onClick={handleSaveConfig}
+              className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+            >
+              Save settings
+            </button>
+            <button
+              onClick={handleClearAll}
+              className="ml-3 rounded-lg border border-neutral-700 bg-[#0b0c10] px-4 py-2.5 text-sm font-medium text-neutral-400 transition hover:bg-neutral-800"
+            >
+              Clear all
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Check-in form card */}
+      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-6 sm:p-8 shadow-xl mb-8">
+        <h2 className="mb-4 text-sm font-semibold text-neutral-300 uppercase tracking-wider">
+          Check in MR
+        </h2>
+        <p className="mb-4 text-xs text-neutral-500">
+          Device: {deviceId.slice(0, 8)}…&nbsp;|&nbsp; Today:&nbsp;
+          <span className="text-white font-mono">{date} ({day})</span>
+        </p>
+
+        <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
+          <div>
+            <label className="block mb-1.5 text-xs font-medium text-neutral-400">
+              MR name <span className="text-red-500">*</span>
+            </label>
+            <input
+              name="name"
+              value={form.name}
+              onChange={handleChange("name")}
+              placeholder="e.g. John Smith"
+              className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block mb-1.5 text-xs font-medium text-neutral-400">
+              Company <span className="text-red-500">*</span>
+            </label>
+            <input
+              name="company"
+              value={form.company}
+              onChange={handleChange("company")}
+              placeholder="e.g. Pharma Company"
+              className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block mb-1.5 text-xs font-medium text-neutral-400">
+              Phone number <span className="text-red-500">*</span>
+            </label>
+            <input
+              name="phone"
+              type="tel"
+              value={form.phone}
+              onChange={handleChange("phone")}
+              placeholder="e.g. 9876543210"
+              className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div className="pt-4 border-t border-neutral-800">
+            <button
+              type="submit"
+              onClick={handleCheckIn}
+              disabled={submitting}
+              className="w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {submitting ? "Checking in…" : "Check In"}
+            </button>
+          </div>
+        </form>
+
+        <div className="mt-4 text-xs text-neutral-500">
+          Restrictions applied: {config.weeklyAvailability[dayIndex] ? "" : "day closed • "}
+          {config.dailyLimit > 0 ? `daily limit ${config.dailyLimit} • ` : ""}
+          {config.perDeviceDuplicateRestriction ? "per-device duplicate • " : ""}
+          same phone+name+company in last 30 days • max 2 check-ins per phone in 30 days
+        </div>
+      </div>
+
+      {/* Recent records */}
+      {checkins.length > 0 && (
+        <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-6 sm:p-8 shadow-xl">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-neutral-300 uppercase tracking-wider">
+              Recent check-ins
+            </h2>
+            <p className="text-xs text-neutral-500">
+              {checkins.length} total
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-neutral-800 bg-[#0b0c10]/50 overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-neutral-800/50">
+                  <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                    Name
+                  </th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                    Company
+                  </th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                    Phone
+                  </th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                    Date / Day
+                  </th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                    Time
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-800">
+                {recentCheckins.map((c) => (
+                  <tr key={c.id} className="hover:bg-neutral-800/30">
+                    <td className="px-3 py-2 text-neutral-300">{c.name}</td>
+                    <td className="px-3 py-2 text-neutral-300 truncate" title={c.company}>
+                      {c.company}
+                    </td>
+                    <td className="px-3 py-2 text-neutral-300 font-mono">{c.phone}</td>
+                    <td className="px-3 py-2 text-neutral-300">
+                      {c.date} ({c.day})
+                    </td>
+                    <td className="px-3 py-2 text-neutral-300 font-mono">
+                      {new Date(c.checkedInAt).toLocaleTimeString("en-IN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <p className="mt-6 text-xs text-neutral-500">
+        Data is stored only in this browser&apos;s local storage. It is not sent to a
+        server.
+      </p>
+    </div>
+  );
+}
+
+/* ============================================================
+   tiny classNames helper (avoid external dependency)
+   ============================================================ */
+function classNames(...classes: (string | boolean | undefined)[]): string {
+  return classes.filter(Boolean).join(" ");
+}
