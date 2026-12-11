@@ -1,25 +1,24 @@
 # Memory Bank — Context
 
 ## Current state
-Next.js 16 App Router app (Next.js dashboard shell at `/`, `/opd`, `/doctor`, `/attendance`, `/apt`, etc.) with Supabase backend (`src/lib/supabaseAdmin.ts` server client, service role). Existing `appointments` table serves OP queue appointments.
+Next.js 16 App Router app (dashboard shell at `/`, `/opd`, `/doctor`, `/attendance`, `/apt`, etc.) with Supabase backend. Root layout at `src/app/layout.tsx` includes `AppHeader` + navigation.
 
 ## Recent changes (2026-12-11)
-Added standalone MR (Medical Representative) appointment feature, completely outside the app dashboard layout/nav:
+Added standalone MR (Medical Representative) appointment page, completely outside the original app layout/header/nav, with local storage persistence (no database, no API route):
 
-- `migrations/20261211_create_mr_appointments.sql` — new tables `mr_profiles` (phone-keyed profile entered once) and `mr_appointments` (one row per check-in, linked to profile). No company dependency; works standalone.
-- `src/types/mr.ts` — `MrProfile`, `MrAppointment`, `MrLookupResult`, `MrCheckInResult` types.
-- `src/app/api/mr-appointments/route.ts` — `GET ?phone=` (lookup profile + history) and `POST` (upsert profile by phone + insert check-in) using `supabaseAdmin`.
-- `src/app/mr-appointment/layout.tsx` — standalone layout (no AppHeader / nav / company context).
-- `src/app/mr-appointment/page.tsx` — client page: phone lookup → first-time registration form or returning-MR welcome → check-in saved to DB → check-in history + check-in again.
-- `schema.json` — documented `mr_profiles` and `mr_appointments` tables.
+- `src/app/mr-appointment/layout.tsx` — standalone segment layout (dark bg, no AppHeader/nav/company context).
+- `src/app/mr-appointment/page.tsx` — client page: MR name, company, phone number fields; today's date and day auto-filled; Check In button saves `{id, name, company, phone, date, day, checkedInAt}` to localStorage under key `mr_appointments`. Returning MRs are pre-filled with their last entry so they can just check in. Shows check-in history table and a Clear-all option.
+- Page route: `/mr-appointment` (not added to AppHeader nav, per standalone requirement).
 
-Page: `/mr-appointment` (not added to AppHeader nav, per "completely out of the original app layout" requirement).
+## Removed (superseded)
+- `migrations/20261211_create_mr_appointments.sql`, `src/types/mr.ts`, `src/app/api/mr-appointments/route.ts` — DB/API approach removed per user request (local storage only).
+- `schema.json` — reverted to end at the `appointments` table; valid JSON.
+- `.kilocode/rules/memory-bank/context.md` (earlier DB version) — replaced by this file.
 
 ## Verification
 - `tsc --noEmit`: clean
-- `eslint` on new files: clean
+- `eslint src/app/mr-appointment`: clean
 - `schema.json`: valid JSON
 
 ## Notes
-- Requires Supabase env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (same as existing app).
-- Migration SQL must be run against the Supabase database before the page can write data.
+- Data persists only in the browser's localStorage; not sent to a server. Clearing browser data clears check-ins.

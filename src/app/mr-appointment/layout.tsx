@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "MR Appointment – Medical Representative Check-in",
-  description: "Medical representatives can register their details once and check in for appointments.",
+  description: "Medical representative appointment check-in page (standalone).",
 };
 
-// Standalone layout: no app header, navigation, or company context.
-// The MR appointment page is a self-contained entry point outside the dashboard shell.
+// Standalone segment layout — completely outside the original app shell.
+// No AppHeader, no navigation, no company/auth context.
 export default function MRAppointmentLayout({
   children,
 }: Readonly<{
