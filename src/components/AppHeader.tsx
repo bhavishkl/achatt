@@ -21,6 +21,9 @@ const NAV_LINKS = [
   { href: "/ipd-master", label: "IPD Master", description: "Hospital, wards, doctors, and services", icon: "⚙️" },
 ];
 
+// Routes that bypass authentication and the app shell (standalone pages).
+const PUBLIC_ROUTES: ReadonlyArray<string> = ["/mr-appointment"];
+
 export default function AppHeader({ children }: AppHeaderProps) {
   const [company, setCompany] = useState<Company | null>(null);
   const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
@@ -73,7 +76,7 @@ export default function AppHeader({ children }: AppHeaderProps) {
     if (!authLoaded) return;
 
     if (!authState.isAuthenticated) {
-      if (pathname !== "/login") {
+      if (pathname !== "/login" && !PUBLIC_ROUTES.includes(pathname)) {
         router.push("/login");
       }
       return;
@@ -142,7 +145,7 @@ export default function AppHeader({ children }: AppHeaderProps) {
     setIsCompanyModalOpen(false);
   };
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || PUBLIC_ROUTES.includes(pathname)) {
     return <>{children}</>;
   }
 
