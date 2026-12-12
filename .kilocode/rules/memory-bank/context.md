@@ -13,9 +13,16 @@ Next.js 16 App Router app (dashboard shell at `/`, `/opd`, `/doctor`, `/attendan
 **Files:**
 - `src/app/mr-master/layout.tsx` — standalone segment layout (dark bg, no AppHeader/nav/company context).
 - `src/app/mr-master/page.tsx` — client page with IST time, GPS geolocation, modal feedback.
-- `migrations/20261212_create_mr_master_checkins.sql` — Supabase table `mr_master_checkins` with lat/long/accuracy/distance columns.
+- `migrations/20261212_create_mr_master_checkins.sql` — Supabase table `mr_master_checkins`.
+- `migrations/20261212_create_mr_master_config.sql` — Supabase table `mr_master_config` (NEW — settings stored in DB).
 - `src/app/api/mr-master-checkins/route.ts` — GET/POST with full server-side validation including geolocation distance check.
 - `src/app/api/mr-master-checkins/[id]/route.ts` — DELETE a single check-in.
+- `src/app/api/mr-master-config/route.ts` — GET/PUT config (NEW — replaces localStorage).
+
+**Settings stored in Supabase (not localStorage):**
+- Config loaded from `/api/mr-master-config` on mount.
+- Saved via PUT to `/api/mr-master-config` when "Save settings" clicked.
+- Clear-all resets config to defaults via API.
 
 **Settings hidden by default — opened with Ctrl+M:**
 - `settingsOpen` toggled via `keydown` listener for `Ctrl + M`.
@@ -50,7 +57,7 @@ Next.js 16 App Router app (dashboard shell at `/`, `/opd`, `/doctor`, `/attendan
 
 **Settings (Ctrl+M):** daily limit, check-in start time (time input), weekly availability per day, per-device duplicate toggle, geolocation (allowed latitude, allowed longitude, radius in meters, "Use my current location" button that prompts GPS).
 
-**Data persistence:** check-ins stored in Supabase `mr_master_checkins`; settings in localStorage.
+**Data persistence:** check-ins stored in Supabase `mr_master_checkins`; config stored in Supabase `mr_master_config`; device ID in localStorage.
 
 `src/components/AppHeader.tsx` — `PUBLIC_ROUTES = ["/mr-master"]`. Page renders without app header/nav and skips `/login` redirect.
 
@@ -61,6 +68,6 @@ Next.js 16 App Router app (dashboard shell at `/`, `/opd`, `/doctor`, `/attendan
 
 ## Notes
 - Page accessible at `/mr-master` without signing in; no app header/navigation.
-- Run `migrations/20261212_create_mr_master_checkins.sql` against Supabase before using.
+- Run both migration SQL files against Supabase before using the page.
 - Requires env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
 - Geolocation requires HTTPS (or localhost) for `navigator.geolocation` to work.

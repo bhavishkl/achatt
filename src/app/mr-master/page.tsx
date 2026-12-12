@@ -42,9 +42,9 @@ const DEFAULT_CONFIG: MRMasterConfig = {
   geolocationRadiusMeters: 100,
 };
 
-const STORAGE_CONFIG = "mr_master_config";
 const STORAGE_DEVICE = "mr_master_device_id";
 const API_BASE = "/api/mr-master-checkins";
+const CONFIG_API_BASE = "/api/mr-master-config";
 
 /* ============================================================
    Helpers — Indian Standard Time (UTC+5:30)
@@ -126,14 +126,7 @@ function classNames(...classes: (string | boolean | undefined)[]): string {
 export default function MRMasterPage() {
   const deviceId = getDeviceId();
 
-  const [config, setConfig] = useState<MRMasterConfig>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_CONFIG);
-      return raw ? { ...DEFAULT_CONFIG, ...JSON.parse(raw) } : DEFAULT_CONFIG;
-    } catch {
-      return DEFAULT_CONFIG;
-    }
-  });
+  const [config, setConfig] = useState<MRMasterConfig>(DEFAULT_CONFIG);
 
   const [checkins, setCheckins] = useState<MRCheckIn[]>([]);
   const [loading, setLoading] = useState(true);
@@ -174,14 +167,19 @@ export default function MRMasterPage() {
       setForm((prev) => ({ ...prev, [key]: e.target.value }));
     };
 
-  /* ---- Config persistence ---- */
-  useEffect(() => {
+  /* ---- Fetch config from backend ---- */
+  const loadConfig = useCallback(async () => {
     try {
-      localStorage.setItem(STORAGE_CONFIG, JSON.stringify(config));
+      const response = await fetch(CONFIG_API_BASE);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to load config");
+      }
+      setConfig(data.config as MRMasterConfig);
     } catch {
-      // ignore
+      // If API fails, keep DEFAULT_CONFIG
     }
-  }, [config]);
+  }, []);
 
   /* ---- Fetch check-ins from backend ---- */
   const loadCheckins = useCallback(async () => {
@@ -201,8 +199,9 @@ export default function MRMasterPage() {
   }, [deviceId]);
 
   useEffect(() => {
+    loadConfig();
     loadCheckins();
-  }, [loadCheckins]);
+  }, [loadConfig, loadCheckins]);
 
   /* ---- Ctrl+M to toggle settings ---- */
   useEffect(() => {
@@ -456,14 +455,30 @@ export default function MRMasterPage() {
     }
   };
 
-  const handleSaveConfig = () => {
+  const handleSaveConfig = async () => {
     clearMessages();
     closeModal();
     try {
-      localStorage.setItem(STORAGE_CONFIG, JSON.stringify(config));
-      showSuccess("Settings saved", "MR master settings have been saved.");
+      const response = await fetch(CONFIG_API_BASE, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dailyLimit: config.dailyLimit,
+          weeklyAvailability: config.weeklyAvailability,
+          perDeviceDuplicateRestriction: config.perDeviceDuplicateRestriction,
+          checkinStartTime: config.checkinStartTime,
+          allowedLatitude: config.allowedLatitude,
+          allowedLongitude: config.allowedLongitude,
+          geolocationRadiusMeters: config.geolocationRadiusMeters,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to save settings");
+      }
+      showSuccess("Settings saved", "MR master settings have been saved to the database.");
     } catch {
-      showError("Storage error", "Failed to save settings to local storage.");
+      showError("Storage error", "Failed to save settings to the database.");
     }
   };
 
@@ -495,7 +510,12 @@ export default function MRMasterPage() {
           // ignore individual delete failures during bulk clear
         });
       }
-      localStorage.removeItem(STORAGE_CONFIG);
+      // Reset config to defaults via API
+      await fetch(CONFIG_API_BASE, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(DEFAULT_CONFIG),
+      });
       setConfig(DEFAULT_CONFIG);
       setCheckins([]);
       showSuccess("Records cleared", "All check-in records and settings cleared.");
