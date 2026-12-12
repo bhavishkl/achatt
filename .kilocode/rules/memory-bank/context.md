@@ -12,41 +12,47 @@ Next.js 16 App Router app (dashboard shell at `/`, `/opd`, `/doctor`, `/attendan
 
 **Files:**
 - `src/app/mr-master/layout.tsx` — standalone segment layout (dark bg, no AppHeader/nav/company context).
-- `src/app/mr-master/page.tsx` — client page.
-- `migrations/20261212_create_mr_master_checkins.sql` — Supabase table `mr_master_checkins`.
-- `src/app/api/mr-master-checkins/route.ts` — GET (list, optional `?deviceId=`) and POST (create with full server-side validation).
+- `src/app/mr-master/page.tsx` — client page with IST time, GPS geolocation, modal feedback.
+- `migrations/20261212_create_mr_master_checkins.sql` — Supabase table `mr_master_checkins` with lat/long/accuracy/distance columns.
+- `src/app/api/mr-master-checkins/route.ts` — GET/POST with full server-side validation including geolocation distance check.
 - `src/app/api/mr-master-checkins/[id]/route.ts` — DELETE a single check-in.
 
 **Settings hidden by default — opened with Ctrl+M:**
-- `settingsOpen` state toggled via `keydown` listener for `Ctrl + M`.
-- Settings card renders only when `settingsOpen` is true.
-- When settings open, each history-row shows a **Delete** button; hidden when settings closed.
-- Controls: daily limit (0=unlimited), per-day weekly availability toggles (Sun–Sat), per-device duplicate toggle, **check-in start time** (time input, default "09:00").
+- `settingsOpen` toggled via `keydown` listener for `Ctrl + M`.
+- When settings open, each history-row shows a **Delete** button; hidden when closed.
 
 **Popup modal feedback for all errors/success:**
 - Centered modal (`fixed inset-0 z-50`) with OK button; no inline banners.
-- Error: red theme + error icon. Success: indigo theme + check icon.
+- Error: red theme. Success: indigo theme.
 
 **Removed:** "Restrictions applied:" tip line.
 
-**Form shows:** today's availability (Open/Closed + day) and check-in start time.
+**Time — Indian Standard Time (UTC+5:30), 12-hour display:**
+- All times computed from IST (not system local time).
+- Displayed in 12-hour format (e.g. "08:35 AM") on form and history table.
+- 24-hour format used internally for start-time comparison.
 
-**History:** lists entries from the last 30 days (not just last 10).
+**Form shows:** availability (Open/Closed + day) and check-in start time (IST).
 
-**Check-in form:** MR name, company, phone number; today's date/day auto-displayed.
+**History:** lists entries from the last 30 days.
+
+**Check-in form:** MR name, company, phone number; today's date/day/IST time auto-displayed.
 
 **Validation on check-in (client pre-check + server enforcement):**
 1. Weekly availability — blocks if today's weekday disabled
-2. **Check-in start time** — blocks if current time is before configured start time
+2. Check-in start time — blocks if current IST time before configured start time
 3. Daily limit — blocks if today's check-ins >= configured limit
-4. **Device-daily-unique** — one entry only per day from 1 device, even if phone number differs
+4. Device-daily-unique — one entry per device per day, even if phone differs
 5. Per-device duplicate — same phone + same device once per day (when enabled)
-6. Duplicate lookup — same phone + same name + same company in last 30 days
+6. Duplicate lookup — same phone + name + company in last 30 days
 7. 30-day cap — max 2 check-ins per phone number in last 30 days
+8. Geolocation — if allowed lat/long configured, prompts for GPS permission on check-in; blocks if user is beyond configured radius (default 100m)
 
-**Data persistence:** check-ins stored in Supabase `mr_master_checkins` table; settings in localStorage.
+**Settings (Ctrl+M):** daily limit, check-in start time (time input), weekly availability per day, per-device duplicate toggle, geolocation (allowed latitude, allowed longitude, radius in meters, "Use my current location" button that prompts GPS).
 
-`src/components/AppHeader.tsx` — `PUBLIC_ROUTES = ["/mr-master"]`. For this route, AppHeader renders just the page (no header shell) and skips the `/login` redirect.
+**Data persistence:** check-ins stored in Supabase `mr_master_checkins`; settings in localStorage.
+
+`src/components/AppHeader.tsx` — `PUBLIC_ROUTES = ["/mr-master"]`. Page renders without app header/nav and skips `/login` redirect.
 
 ## Verification
 - `tsc --noEmit`: clean
@@ -54,6 +60,7 @@ Next.js 16 App Router app (dashboard shell at `/`, `/opd`, `/doctor`, `/attendan
 - `schema.json`: valid JSON (unchanged)
 
 ## Notes
-- Page accessible at `/mr-master` without signing in; no app header/navigation shown.
-- Run `migrations/20261212_create_mr_master_checkins.sql` against Supabase before using the page.
-- Requires env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (same as existing app).
+- Page accessible at `/mr-master` without signing in; no app header/navigation.
+- Run `migrations/20261212_create_mr_master_checkins.sql` against Supabase before using.
+- Requires env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+- Geolocation requires HTTPS (or localhost) for `navigator.geolocation` to work.

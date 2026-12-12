@@ -16,13 +16,20 @@ interface MRCheckIn {
   day: string;
   checkedInAt: string; // ISO timestamp
   createdAt: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyMeters: number | null;
+  distanceFromAllowedMeters: number | null;
 }
 
 interface MRMasterConfig {
   dailyLimit: number;
   weeklyAvailability: boolean[]; // index 0 = Sunday … 6 = Saturday
   perDeviceDuplicateRestriction: boolean;
-  checkinStartTime: string; // HH:mm, e.g. "09:00"
+  checkinStartTime: string; // HH:mm, e.g. "09:00" (24-hour IST)
+  allowedLatitude: number | null;
+  allowedLongitude: number | null;
+  geolocationRadiusMeters: number;
 }
 
 const DEFAULT_CONFIG: MRMasterConfig = {
@@ -30,6 +37,9 @@ const DEFAULT_CONFIG: MRMasterConfig = {
   weeklyAvailability: [true, true, true, true, true, true, true],
   perDeviceDuplicateRestriction: true,
   checkinStartTime: "09:00",
+  allowedLatitude: null,
+  allowedLongitude: null,
+  geolocationRadiusMeters: 100,
 };
 
 const STORAGE_CONFIG = "mr_master_config";
@@ -37,19 +47,40 @@ const STORAGE_DEVICE = "mr_master_device_id";
 const API_BASE = "/api/mr-master-checkins";
 
 /* ============================================================
-   Helpers
+   Helpers — Indian Standard Time (UTC+5:30)
    ============================================================ */
 
-const todayDate = () => new Date().toISOString().split("T")[0];
+const getISTDate = () => {
+  const now = new Date();
+  const istOffsetMs = 5 * 60 * 60 * 1000 + 30 * 60 * 1000;
+  return new Date(now.getTime() + istOffsetMs);
+};
+
+const todayDate = () => getISTDate().toISOString().split("T")[0];
 const todayDayName = () =>
-  new Date().toLocaleDateString("en-IN", { weekday: "long" });
-const todayDayIndex = () => new Date().getDay(); // 0 = Sun … 6 = Sat
-const nowTime = () =>
-  new Date().toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
+  getISTDate().toLocaleDateString("en-IN", {
+    weekday: "long",
+    timeZone: "Asia/Kolkata",
   });
+const todayDayIndex = () => getISTDate().getDay(); // 0 = Sun … 6 = Sat
+
+// Current IST time as "HH:mm" (24-hour) for comparison
+const getISTTime24 = () => {
+  const d = getISTDate();
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+};
+
+// Current IST time as 12-hour format for display
+const getISTTime12 = () => {
+  const d = getISTDate();
+  let hours = d.getUTCHours();
+  const minutes = d.getUTCMinutes();
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")} ${ampm}`;
+};
+
+const nowTime12 = getISTTime12;
 
 const getDeviceId = (): string => {
   if (typeof window === "undefined") return "";
@@ -63,13 +94,26 @@ const getDeviceId = (): string => {
 
 const isWithinLast30Days = (dateStr: string) => {
   const d = new Date(`${dateStr}T00:00:00`);
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
+  const now = getISTDate();
+  now.setUTCHours(0, 0, 0, 0);
   const diffMs = now.getTime() - d.getTime();
   return diffMs >= 0 && diffMs <= 30 * 24 * 60 * 60 * 1000;
 };
 
 const normalize = (value: string) => value.trim().toLowerCase();
+
+// Haversine distance in meters between two lat/lon points
+const haversineDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+};
 
 function classNames(...classes: (string | boolean | undefined)[]): string {
   return classes.filter(Boolean).join(" ");
@@ -109,9 +153,19 @@ export default function MRMasterPage() {
     body: string;
   } | null>(null);
 
+  // Geolocation state
+  const [geoStatus, setGeoStatus] = useState<"idle" | "requesting" | "granted" | "denied">("idle");
+  const [currentLocation, setCurrentLocation] = useState<{
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+  } | null>(null);
+
   const date = todayDate();
   const day = todayDayName();
   const dayIndex = todayDayIndex();
+  const istTime24 = getISTTime24();
+  const istTime12 = getISTTime12();
 
   const clearMessages = () => { setMessage(""); setError(""); };
 
@@ -173,6 +227,44 @@ export default function MRMasterPage() {
 
   const closeModal = () => setModal(null);
 
+  /* ---- Geolocation helpers ---- */
+  const requestLocation = useCallback((): Promise<{
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+  }> => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Geolocation is not supported by this browser."));
+        return;
+      }
+      setGeoStatus("requesting");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setGeoStatus("granted");
+          setCurrentLocation({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          });
+          resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          });
+        },
+        (err) => {
+          setGeoStatus("denied");
+          reject(new Error(err.message || "Location access denied."));
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    });
+  }, []);
+
+  const isGeolocationConfigured =
+    config.allowedLatitude != null && config.allowedLongitude != null;
+
   /* ---- Validation helpers (client-side pre-check) ---- */
   const todaysCheckins = checkins.filter((c) => c.date === date);
   const todaysCount = todaysCheckins.length;
@@ -228,14 +320,11 @@ export default function MRMasterPage() {
       return;
     }
 
-    // 1.5. Check-in start time — check-ins allowed only at or after this time
-    const nowHHmm = new Date()
-      .toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })
-      .replace(/[^0-9:]/g, "");
-    if (config.checkinStartTime && nowHHmm < config.checkinStartTime) {
+    // 1.5. Check-in start time — check-ins allowed only at or after this time (IST)
+    if (config.checkinStartTime && istTime24 < config.checkinStartTime) {
       showError(
         "Check-in not yet open",
-        `Check-ins for today open at ${config.checkinStartTime}. Current time is ${nowHHmm}.`,
+        `Check-ins for today open at ${config.checkinStartTime}. Current IST time is ${istTime12}.`,
       );
       return;
     }
@@ -249,7 +338,7 @@ export default function MRMasterPage() {
       return;
     }
 
-    // 3. NEW: One entry only per day from 1 device, even if phone number differs
+    // 3. One entry only per day from 1 device, even if phone number differs
     if (isDeviceDuplicateToday()) {
       showError(
         "Device daily duplicate",
@@ -289,6 +378,41 @@ export default function MRMasterPage() {
       return;
     }
 
+    // 7. Geolocation — if allowed location is configured, prompt for GPS and check distance
+    let latitude: number | null = null;
+    let longitude: number | null = null;
+    let accuracyMeters: number | null = null;
+
+    if (isGeolocationConfigured) {
+      try {
+        const loc = await requestLocation();
+        latitude = loc.latitude;
+        longitude = loc.longitude;
+        accuracyMeters = loc.accuracy;
+
+        const distance = haversineDistance(
+          config.allowedLatitude!,
+          config.allowedLongitude!,
+          latitude,
+          longitude,
+        );
+
+        if (distance > config.geolocationRadiusMeters) {
+          showError(
+            "You are too far from the allowed location",
+            `You are ${Math.round(distance)} meters away. Maximum allowed: ${config.geolocationRadiusMeters} meters.`,
+          );
+          return;
+        }
+      } catch (geoError: unknown) {
+        showError(
+          "GPS permission required",
+          `Location access is needed for check-in. ${geoError instanceof Error ? geoError.message : "Unknown error"}`,
+        );
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const response = await fetch(API_BASE, {
@@ -302,11 +426,16 @@ export default function MRMasterPage() {
           date,
           day,
           checkinStartTime: config.checkinStartTime,
+          latitude,
+          longitude,
+          accuracyMeters,
+          allowedLatitude: config.allowedLatitude,
+          allowedLongitude: config.allowedLongitude,
+          geolocationRadiusMeters: config.geolocationRadiusMeters,
         }),
       });
       const data = await response.json();
       if (!response.ok) {
-        // Server-side validation error
         showError(
           data.title || "Check-in blocked",
           data.message || "Failed to save check-in.",
@@ -318,7 +447,7 @@ export default function MRMasterPage() {
       setForm({ name: "", company: "", phone: "" });
       showSuccess(
         "Check-in saved",
-        `Checked in for ${name} on ${date} (${day}) at ${nowTime()}.`,
+        `Checked in for ${name} on ${date} (${day}) at ${istTime12}.`,
       );
     } catch {
       showError("Storage error", "Failed to save check-in to the server.");
@@ -361,7 +490,6 @@ export default function MRMasterPage() {
         "Clear all check-in records and reset settings from local storage?",
       )
     ) {
-      // Delete all records from the server
       for (const c of checkins) {
         await fetch(`${API_BASE}/${c.id}`, { method: "DELETE" }).catch(() => {
           // ignore individual delete failures during bulk clear
@@ -371,6 +499,24 @@ export default function MRMasterPage() {
       setConfig(DEFAULT_CONFIG);
       setCheckins([]);
       showSuccess("Records cleared", "All check-in records and settings cleared.");
+    }
+  };
+
+  const handleUseMyLocation = async () => {
+    try {
+      setGeoStatus("requesting");
+      const loc = await requestLocation();
+      setConfig((prev) => ({
+        ...prev,
+        allowedLatitude: loc.latitude,
+        allowedLongitude: loc.longitude,
+      }));
+      showSuccess("Location saved", "Your current location is now the allowed check-in location.");
+    } catch (err: unknown) {
+      showError(
+        "Failed to get location",
+        err instanceof Error ? err.message : "Unable to access GPS.",
+      );
     }
   };
 
@@ -412,7 +558,8 @@ export default function MRMasterPage() {
         </h2>
         <p className="mb-4 text-xs text-neutral-500">
           Device: {deviceId.slice(0, 8)}…&nbsp;|&nbsp; Today:&nbsp;
-          <span className="text-white font-mono">{date} ({day})</span>
+          <span className="text-white font-mono">{date} ({day})</span>&nbsp;|&nbsp;
+          IST: <span className="text-white font-mono">{istTime12}</span>
         </p>
 
         {loading && (
@@ -487,9 +634,39 @@ export default function MRMasterPage() {
             <p className="text-[10px] font-medium text-neutral-500 uppercase tracking-wider mb-1">
               Check-in starts at
             </p>
-            <p className="text-sm font-medium text-white font-mono">{config.checkinStartTime}</p>
+            <p className="text-sm font-medium text-white font-mono">
+              {config.checkinStartTime} IST
+            </p>
           </div>
         </div>
+
+        {isGeolocationConfigured && (
+          <div className="mt-4 rounded-lg border border-neutral-800 bg-[#0b0c10]/50 p-3">
+            <p className="text-xs font-medium text-neutral-400 uppercase tracking-wider mb-2">
+              Geolocation
+            </p>
+            <p className="text-xs text-neutral-300">
+              Allowed location:{" "}
+              <span className="text-white font-mono">
+                {config.allowedLatitude?.toFixed(4)}, {config.allowedLongitude?.toFixed(4)}
+              </span>{" "}
+              (radius: {config.geolocationRadiusMeters}m)
+            </p>
+            <p className="text-xs text-neutral-300">
+              {currentLocation ? (
+                <>
+                  Your location:{" "}
+                  <span className="text-white font-mono">
+                    {currentLocation.latitude.toFixed(4)}, {currentLocation.longitude.toFixed(4)}
+                  </span>{" "}
+                  (accuracy ±{Math.round(currentLocation.accuracy)}m)
+                </>
+              ) : (
+                "GPS permission will be requested on check-in."
+              )}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Settings card — hidden by default, opened with Ctrl+M */}
@@ -533,7 +710,7 @@ export default function MRMasterPage() {
 
             <div>
               <label className="block mb-2 text-xs font-medium text-neutral-400">
-                Check-in start time
+                Check-in start time (IST, 24-hour)
               </label>
               <input
                 type="time"
@@ -546,6 +723,86 @@ export default function MRMasterPage() {
               <span className="text-sm text-neutral-500 ml-2">
                 Check-ins allowed only at or after this time
               </span>
+            </div>
+
+            <div className="pt-3 border-t border-neutral-800">
+              <h3 className="text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-3">
+                Geolocation (allowed check-in location)
+              </h3>
+              <div className="grid grid-cols-2 gap-3 mb-3">
+                <div>
+                  <label className="block mb-1 text-xs font-medium text-neutral-400">
+                    Allowed latitude
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={config.allowedLatitude ?? ""}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setConfig((prev) => ({
+                        ...prev,
+                        allowedLatitude: Number.isNaN(v) ? null : v,
+                      }));
+                    }}
+                    placeholder="e.g. 19.0760"
+                    className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block mb-1 text-xs font-medium text-neutral-400">
+                    Allowed longitude
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={config.allowedLongitude ?? ""}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setConfig((prev) => ({
+                        ...prev,
+                        allowedLongitude: Number.isNaN(v) ? null : v,
+                      }));
+                    }}
+                    placeholder="e.g. 72.8777"
+                    className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-3 mb-3">
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  value={config.geolocationRadiusMeters}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setConfig((prev) => ({
+                      ...prev,
+                      geolocationRadiusMeters: Number.isNaN(v) || v < 1 ? 100 : v,
+                    }));
+                  }}
+                  className="w-24 rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <span className="text-sm text-neutral-500">
+                  Allowed radius (meters)
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleUseMyLocation}
+                  disabled={geoStatus === "requesting"}
+                  className="flex-1 rounded-lg bg-neutral-700 px-3 py-2 text-xs font-medium text-white transition hover:bg-neutral-600 disabled:opacity-50"
+                >
+                  {geoStatus === "requesting" ? "Fetching…" : "Use my current location"}
+                </button>
+                <span className="text-[10px] text-neutral-500">
+                  Sets allowed location to your current GPS
+                </span>
+              </div>
+              <p className="text-[10px] text-neutral-500">
+                Leave latitude/longitude empty to disable geolocation check.
+              </p>
             </div>
 
             <div>
@@ -624,7 +881,7 @@ export default function MRMasterPage() {
         <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-6 sm:p-8 shadow-xl">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-semibold text-neutral-300 uppercase tracking-wider">
-              Recent check-ins
+              Recent check-ins (last 30 days)
             </h2>
             <p className="text-xs text-neutral-500">{checkins.length} total</p>
           </div>
@@ -646,45 +903,64 @@ export default function MRMasterPage() {
                     Date / Day
                   </th>
                   <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
-                    Time
+                    Time (IST)
                   </th>
                   {settingsOpen && (
-                    <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
-                      Action
-                    </th>
+                    <>
+                      <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                        Distance
+                      </th>
+                      <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                        Action
+                      </th>
+                    </>
                   )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-800">
-                {recentCheckins.map((c) => (
-                  <tr key={c.id} className="hover:bg-neutral-800/30">
-                    <td className="px-3 py-2 text-neutral-300">{c.name}</td>
-                    <td className="px-3 py-2 text-neutral-300 truncate" title={c.company}>
-                      {c.company}
-                    </td>
-                    <td className="px-3 py-2 text-neutral-300 font-mono">{c.phone}</td>
-                    <td className="px-3 py-2 text-neutral-300">
-                      {c.date} ({c.day})
-                    </td>
-                    <td className="px-3 py-2 text-neutral-300 font-mono">
-                      {new Date(c.checkedInAt).toLocaleTimeString("en-IN", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        hour12: false,
-                      })}
-                    </td>
-                    {settingsOpen && (
-                      <td className="px-3 py-2">
-                        <button
-                          onClick={() => handleDeleteCheckIn(c.id)}
-                          className="rounded bg-red-600/20 px-2 py-1.5 text-xs font-medium text-red-400 hover:bg-red-600/40 hover:text-red-300 transition"
-                        >
-                          Delete
-                        </button>
+                {recentCheckins.map((c) => {
+                  const checkedAt = new Date(c.checkedInAt);
+                  const istOffsetMs = 5 * 60 * 60 * 1000 + 30 * 60 * 1000;
+                  const istDate = new Date(checkedAt.getTime() + istOffsetMs);
+                  let istHours = istDate.getUTCHours();
+                  const istMinutes = istDate.getUTCMinutes();
+                  const istAmPm = istHours >= 12 ? "PM" : "AM";
+                  istHours = istHours % 12 || 12;
+                  const istTimeStr = `${String(istHours).padStart(2, "0")}:${String(istMinutes).padStart(2, "0")} ${istAmPm}`;
+
+                  return (
+                    <tr key={c.id} className="hover:bg-neutral-800/30">
+                      <td className="px-3 py-2 text-neutral-300">{c.name}</td>
+                      <td className="px-3 py-2 text-neutral-300 truncate" title={c.company}>
+                        {c.company}
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="px-3 py-2 text-neutral-300 font-mono">{c.phone}</td>
+                      <td className="px-3 py-2 text-neutral-300">
+                        {c.date} ({c.day})
+                      </td>
+                      <td className="px-3 py-2 text-neutral-300 font-mono">
+                        {istTimeStr}
+                      </td>
+                      {settingsOpen && (
+                        <>
+                          <td className="px-3 py-2 text-neutral-400 text-xs">
+                            {c.distanceFromAllowedMeters != null
+                              ? `${Math.round(c.distanceFromAllowedMeters)}m`
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2">
+                            <button
+                              onClick={() => handleDeleteCheckIn(c.id)}
+                              className="rounded bg-red-600/20 px-2 py-1.5 text-xs font-medium text-red-400 hover:bg-red-600/40 hover:text-red-300 transition"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

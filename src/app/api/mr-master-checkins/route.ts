@@ -11,6 +11,10 @@ type CheckInRow = {
   day: string;
   checked_in_at: string;
   created_at: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy_meters: number | null;
+  distance_from_allowed_meters: number | null;
 };
 
 function mapCheckIn(row: CheckInRow) {
@@ -24,12 +28,34 @@ function mapCheckIn(row: CheckInRow) {
     day: row.day,
     checkedInAt: row.checked_in_at,
     createdAt: row.created_at,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    accuracyMeters: row.accuracy_meters,
+    distanceFromAllowedMeters: row.distance_from_allowed_meters,
   };
 }
 
 const normalize = (value: string) => value.trim().toLowerCase();
 const todayDate = () => new Date().toISOString().split("T")[0];
 const todayDayIndex = () => new Date().getDay(); // 0 = Sun … 6 = Sat
+
+// Get current time in Indian Standard Time (UTC+5:30) as "HH:mm" for comparison
+const getISTTime24 = () => {
+  const now = new Date();
+  const istOffsetMs = 5 * 60 * 60 * 1000 + 30 * 60 * 1000; // UTC+5:30
+  const ist = new Date(now.getTime() + istOffsetMs);
+  const h = String(ist.getUTCHours()).padStart(2, "0");
+  const m = String(ist.getUTCMinutes()).padStart(2, "0");
+  return `${h}:${m}`;
+};
+
+// Get current date in IST as YYYY-MM-DD
+const getISTDate = () => {
+  const now = new Date();
+  const istOffsetMs = 5 * 60 * 60 * 1000 + 30 * 60 * 1000;
+  const ist = new Date(now.getTime() + istOffsetMs);
+  return ist.toISOString().split("T")[0];
+};
 
 const isWithinLast30Days = (dateStr: string) => {
   const d = new Date(`${dateStr}T00:00:00`);
@@ -81,15 +107,27 @@ export async function POST(request: Request) {
       date?: string;
       day?: string;
       checkinStartTime?: string;
+      latitude?: number | null;
+      longitude?: number | null;
+      accuracyMeters?: number | null;
+      allowedLatitude?: number | null;
+      allowedLongitude?: number | null;
+      geolocationRadiusMeters?: number;
     };
 
     const deviceId = String(body.deviceId ?? "").trim();
     const name = String(body.name ?? "").trim();
     const company = String(body.company ?? "").trim();
     const phone = String(body.phone ?? "").trim();
-    const date = body.date ?? todayDate();
-    const day = body.day ?? new Date().toLocaleDateString("en-IN", { weekday: "long" });
+    const date = body.date ?? getISTDate();
+    const day = body.day ?? new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" });
     const checkinStartTime = body.checkinStartTime ?? "09:00";
+    const latitude = body.latitude ?? null;
+    const longitude = body.longitude ?? null;
+    const accuracyMeters = body.accuracyMeters ?? null;
+    const allowedLatitude = body.allowedLatitude ?? null;
+    const allowedLongitude = body.allowedLongitude ?? null;
+    const geolocationRadiusMeters = body.geolocationRadiusMeters ?? 100;
 
     if (!deviceId) {
       return NextResponse.json({ message: "Device ID is required" }, { status: 400 });
@@ -104,7 +142,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Phone number is required" }, { status: 400 });
     }
 
-    // Load config-like limits from query defaults (kept in sync with client defaults)
+    // Load config-like limits (kept in sync with client defaults)
     const dailyLimit = 5;
     const weeklyAvailability = [true, true, true, true, true, true, true];
     const perDeviceDuplicateRestriction = true;
@@ -122,18 +160,36 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1.5. Check-in start time — check-ins allowed only at or after this time
-    const nowHHmm = new Date()
-      .toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })
-      .replace(/[^0-9:]/g, "");
+    // 1.5. Check-in start time — check-ins allowed only at or after this time (IST)
+    const nowHHmm = getISTTime24();
     if (checkinStartTime && nowHHmm < checkinStartTime) {
       return NextResponse.json(
         {
-          message: `Check-ins for today open at ${checkinStartTime}. Current time is ${nowHHmm}.`,
+          message: `Check-ins for today open at ${checkinStartTime}. Current IST time is ${nowHHmm}.`,
           code: "CHECKIN_NOT_OPEN",
         },
         { status: 400 },
       );
+    }
+
+    // 1.7. Geolocation check — if allowed location is set, user must be within radius
+    if (allowedLatitude != null && allowedLongitude != null && latitude != null && longitude != null) {
+      const distance = haversineDistance(
+        allowedLatitude,
+        allowedLongitude,
+        latitude,
+        longitude,
+      );
+      if (distance > geolocationRadiusMeters) {
+        return NextResponse.json(
+          {
+            message: `You are ${Math.round(distance)} meters away from the allowed location. Maximum allowed: ${geolocationRadiusMeters} meters.`,
+            code: "GEOLOCATION_OUT_OF_RANGE",
+            distance,
+          },
+          { status: 400 },
+        );
+      }
     }
 
     // Fetch existing check-ins for validation
@@ -164,7 +220,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. NEW: One entry only per day from 1 device, even if phone number differs
+    // 3. One entry only per day from 1 device, even if phone number differs
     const deviceDuplicateToday = rows.some(
       (c) => c.device_id === deviceId && c.date === date,
     );
@@ -225,6 +281,17 @@ export async function POST(request: Request) {
       );
     }
 
+    // Compute distance from allowed location for storage
+    let distanceFromAllowed = null;
+    if (allowedLatitude != null && allowedLongitude != null && latitude != null && longitude != null) {
+      distanceFromAllowed = haversineDistance(
+        allowedLatitude,
+        allowedLongitude,
+        latitude,
+        longitude,
+      );
+    }
+
     const { data: inserted, error: insertError } = await supabaseAdmin
       .from("mr_master_checkins")
       .insert([
@@ -236,6 +303,10 @@ export async function POST(request: Request) {
           date,
           day,
           checked_in_at: new Date().toISOString(),
+          latitude,
+          longitude,
+          accuracy_meters: accuracyMeters,
+          distance_from_allowed_meters: distanceFromAllowed,
         },
       ])
       .select("*")
@@ -253,4 +324,17 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json({ message: "Internal Server Error", error: message }, { status: 500 });
   }
+}
+
+// Haversine distance in meters between two lat/lon points
+function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000; // Earth radius in meters
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
 }
