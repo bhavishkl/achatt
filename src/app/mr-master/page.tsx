@@ -322,11 +322,6 @@ export default function MRMasterPage() {
           MR Master
         </div>
         <h1 className="mt-2 text-2xl font-bold text-white">MR Check-in Controls</h1>
-        <p className="mt-1 text-sm text-neutral-400">
-          Configure daily limits, weekly availability and duplicate restrictions.
-          Press <span className="font-mono text-indigo-400">Ctrl + M</span> to open settings.
-          Data is stored in local storage only.
-        </p>
       </div>
 
       {/* Check-in form card */}
@@ -581,13 +576,13 @@ export default function MRMasterPage() {
           aria-modal="true"
         >
           <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 z-10 bg-black/60"
             onClick={closeModal}
             aria-hidden="true"
           />
           <div
             className={classNames(
-              "w-full max-w-md rounded-xl border p-6 shadow-2xl",
+              "relative z-20 w-full max-w-md rounded-xl border p-6 shadow-2xl",
               modal.type === "error"
                 ? "border-red-500/30 bg-red-500/5 text-red-300"
                 : "border-indigo-500/30 bg-indigo-500/5 text-indigo-300",
