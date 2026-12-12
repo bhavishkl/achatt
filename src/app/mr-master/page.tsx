@@ -15,6 +15,7 @@ interface MRCheckIn {
   date: string; // YYYY-MM-DD
   day: string;
   checkedInAt: string; // ISO timestamp
+  createdAt: string;
 }
 
 interface MRMasterConfig {
@@ -29,9 +30,9 @@ const DEFAULT_CONFIG: MRMasterConfig = {
   perDeviceDuplicateRestriction: true,
 };
 
-const STORAGE_CHECKINS = "mr_master_checkins";
 const STORAGE_CONFIG = "mr_master_config";
 const STORAGE_DEVICE = "mr_master_device_id";
+const API_BASE = "/api/mr-master-checkins";
 
 /* ============================================================
    Helpers
@@ -88,14 +89,8 @@ export default function MRMasterPage() {
     }
   });
 
-  const [checkins, setCheckins] = useState<MRCheckIn[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_CHECKINS);
-      return raw ? (JSON.parse(raw) as MRCheckIn[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [checkins, setCheckins] = useState<MRCheckIn[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const [form, setForm] = useState({ name: "", company: "", phone: "" });
   const [message, setMessage] = useState("");
@@ -132,6 +127,27 @@ export default function MRMasterPage() {
     }
   }, [config]);
 
+  /* ---- Fetch check-ins from backend ---- */
+  const loadCheckins = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_BASE}?deviceId=${encodeURIComponent(deviceId)}`);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to load check-ins");
+      }
+      setCheckins((data.checkins ?? []) as MRCheckIn[]);
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : "Failed to load check-ins");
+    } finally {
+      setLoading(false);
+    }
+  }, [deviceId]);
+
+  useEffect(() => {
+    loadCheckins();
+  }, [loadCheckins]);
+
   /* ---- Ctrl+M to toggle settings ---- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -155,14 +171,12 @@ export default function MRMasterPage() {
 
   const closeModal = () => setModal(null);
 
-  /* ---- Validation helpers ---- */
+  /* ---- Validation helpers (client-side pre-check) ---- */
   const todaysCheckins = checkins.filter((c) => c.date === date);
   const todaysCount = todaysCheckins.length;
 
-  const isDeviceDuplicateToday = (phone: string) =>
-    todaysCheckins.some(
-      (c) => c.deviceId === deviceId && normalize(c.phone) === normalize(phone),
-    );
+  const isDeviceDuplicateToday = () =>
+    todaysCheckins.some((c) => c.deviceId === deviceId);
 
   const phoneCheckinsLast30 = (phone: string) =>
     checkins.filter(
@@ -182,7 +196,7 @@ export default function MRMasterPage() {
         normalize(c.company) === normalize(company),
     );
 
-  const handleCheckIn = () => {
+  const handleCheckIn = async () => {
     clearMessages();
     closeModal();
 
@@ -221,10 +235,19 @@ export default function MRMasterPage() {
       return;
     }
 
-    // 3. Per-device duplicate restriction
+    // 3. NEW: One entry only per day from 1 device, even if phone number differs
+    if (isDeviceDuplicateToday()) {
+      showError(
+        "Device daily duplicate",
+        "This device has already checked in today. Only one check-in per device per day is allowed.",
+      );
+      return;
+    }
+
+    // 4. Per-device duplicate restriction (same phone, same device, once per day)
     if (
       config.perDeviceDuplicateRestriction &&
-      isDeviceDuplicateToday(phone)
+      todaysCheckins.some((c) => c.deviceId === deviceId && normalize(c.phone) === normalize(phone))
     ) {
       showError(
         "Duplicate check-in on this device",
@@ -233,7 +256,7 @@ export default function MRMasterPage() {
       return;
     }
 
-    // 4. Duplicate lookup: same phone + same name + same company in last 30 days
+    // 5. Duplicate lookup: same phone + same name + same company in last 30 days
     if (isSameNameCompanyInLast30(phone, name, company)) {
       showError(
         "Duplicate check-in in last 30 days",
@@ -242,7 +265,7 @@ export default function MRMasterPage() {
       return;
     }
 
-    // 5. Only 2 check-ins in last 30 days allowed per phone number
+    // 6. Only 2 check-ins in last 30 days allowed per phone number
     const recentCount = phoneCheckinsLast30(phone).length;
     if (recentCount >= 2) {
       showError(
@@ -252,28 +275,40 @@ export default function MRMasterPage() {
       return;
     }
 
-    const entry: MRCheckIn = {
-      id: crypto.randomUUID(),
-      deviceId,
-      name,
-      company,
-      phone,
-      date,
-      day,
-      checkedInAt: new Date().toISOString(),
-    };
-
-    const next = [...checkins, entry];
+    setSubmitting(true);
     try {
-      localStorage.setItem(STORAGE_CHECKINS, JSON.stringify(next));
-      setCheckins(next);
+      const response = await fetch(API_BASE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceId,
+          name,
+          company,
+          phone,
+          date,
+          day,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        // Server-side validation error
+        showError(
+          data.title || "Check-in blocked",
+          data.message || "Failed to save check-in.",
+        );
+        return;
+      }
+
+      setCheckins([data.checkin as MRCheckIn, ...checkins]);
       setForm({ name: "", company: "", phone: "" });
       showSuccess(
         "Check-in saved",
         `Checked in for ${name} on ${date} (${day}) at ${nowTime()}.`,
       );
     } catch {
-      showError("Storage error", "Failed to save check-in to local storage.");
+      showError("Storage error", "Failed to save check-in to the server.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -288,18 +323,38 @@ export default function MRMasterPage() {
     }
   };
 
-  const handleClearAll = () => {
+  const handleDeleteCheckIn = async (id: string) => {
+    closeModal();
+    try {
+      const response = await fetch(`${API_BASE}/${id}`, { method: "DELETE" });
+      if (!response.ok) {
+        const data = await response.json();
+        showError("Delete failed", data.message || "Failed to delete check-in.");
+        return;
+      }
+      setCheckins(checkins.filter((c) => c.id !== id));
+      showSuccess("Deleted", "Check-in record deleted.");
+    } catch {
+      showError("Delete failed", "Failed to delete check-in.");
+    }
+  };
+
+  const handleClearAll = async () => {
     closeModal();
     if (
       window.confirm(
         "Clear all check-in records and reset settings from local storage?",
       )
     ) {
-      localStorage.removeItem(STORAGE_CHECKINS);
+      // Delete all records from the server
+      for (const c of checkins) {
+        await fetch(`${API_BASE}/${c.id}`, { method: "DELETE" }).catch(() => {
+          // ignore individual delete failures during bulk clear
+        });
+      }
       localStorage.removeItem(STORAGE_CONFIG);
-      localStorage.removeItem(STORAGE_DEVICE);
-      setCheckins([]);
       setConfig(DEFAULT_CONFIG);
+      setCheckins([]);
       showSuccess("Records cleared", "All check-in records and settings cleared.");
     }
   };
@@ -324,6 +379,17 @@ export default function MRMasterPage() {
         <h1 className="mt-2 text-2xl font-bold text-white">MR Check-in Controls</h1>
       </div>
 
+      {error && (
+        <div className="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+      {message && (
+        <div className="mb-6 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-sm text-indigo-300">
+          {message}
+        </div>
+      )}
+
       {/* Check-in form card */}
       <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-6 sm:p-8 shadow-xl mb-8">
         <h2 className="mb-4 text-sm font-semibold text-neutral-300 uppercase tracking-wider">
@@ -334,65 +400,71 @@ export default function MRMasterPage() {
           <span className="text-white font-mono">{date} ({day})</span>
         </p>
 
-        <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
-          <div>
-            <label className="block mb-1.5 text-xs font-medium text-neutral-400">
-              MR name <span className="text-red-500">*</span>
-            </label>
-            <input
-              name="name"
-              value={form.name}
-              onChange={handleChange("name")}
-              placeholder="e.g. John Smith"
-              className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+        {loading && (
+          <p className="text-xs text-neutral-500 mb-4">Loading check-ins…</p>
+        )}
 
-          <div>
-            <label className="block mb-1.5 text-xs font-medium text-neutral-400">
-              Company <span className="text-red-500">*</span>
-            </label>
-            <input
-              name="company"
-              value={form.company}
-              onChange={handleChange("company")}
-              placeholder="e.g. Pharma Company"
-              className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+        {!loading && (
+          <form onSubmit={(e) => e.preventDefault()} className="space-y-3">
+            <div>
+              <label className="block mb-1.5 text-xs font-medium text-neutral-400">
+                MR name <span className="text-red-500">*</span>
+              </label>
+              <input
+                name="name"
+                value={form.name}
+                onChange={handleChange("name")}
+                placeholder="e.g. John Smith"
+                className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
 
-          <div>
-            <label className="block mb-1.5 text-xs font-medium text-neutral-400">
-              Phone number <span className="text-red-500">*</span>
-            </label>
-            <input
-              name="phone"
-              type="tel"
-              value={form.phone}
-              onChange={handleChange("phone")}
-              placeholder="e.g. 9876543210"
-              className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+            <div>
+              <label className="block mb-1.5 text-xs font-medium text-neutral-400">
+                Company <span className="text-red-500">*</span>
+              </label>
+              <input
+                name="company"
+                value={form.company}
+                onChange={handleChange("company")}
+                placeholder="e.g. Pharma Company"
+                className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
 
-          <div className="pt-4 border-t border-neutral-800">
-            <button
-              type="submit"
-              onClick={handleCheckIn}
-              disabled={submitting}
-              className="w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitting ? "Checking in…" : "Check In"}
-            </button>
-          </div>
-        </form>
+            <div>
+              <label className="block mb-1.5 text-xs font-medium text-neutral-400">
+                Phone number <span className="text-red-500">*</span>
+              </label>
+              <input
+                name="phone"
+                type="tel"
+                value={form.phone}
+                onChange={handleChange("phone")}
+                placeholder="e.g. 9876543210"
+                className="w-full rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white placeholder-neutral-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div className="pt-4 border-t border-neutral-800">
+              <button
+                type="submit"
+                onClick={handleCheckIn}
+                disabled={submitting}
+                className="w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {submitting ? "Checking in…" : "Check In"}
+              </button>
+            </div>
+          </form>
+        )}
 
         <div className="mt-4 text-xs text-neutral-500">
           Restrictions applied:{" "}
           {!config.weeklyAvailability[dayIndex] ? "day closed • " : ""}
           {config.dailyLimit > 0 ? `daily limit ${config.dailyLimit} • ` : ""}
           {config.perDeviceDuplicateRestriction ? "per-device duplicate • " : ""}
-          same phone+name+company in last 30 days • max 2 check-ins per phone in 30 days
+          one entry per device per day • same phone+name+company in last 30 days • max 2 check-ins per phone in 30 days
         </div>
       </div>
 
@@ -535,6 +607,11 @@ export default function MRMasterPage() {
                   <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
                     Time
                   </th>
+                  {settingsOpen && (
+                    <th className="px-3 py-2 text-left text-xs font-medium text-neutral-400">
+                      Action
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-800">
@@ -555,6 +632,16 @@ export default function MRMasterPage() {
                         hour12: false,
                       })}
                     </td>
+                    {settingsOpen && (
+                      <td className="px-3 py-2">
+                        <button
+                          onClick={() => handleDeleteCheckIn(c.id)}
+                          className="rounded bg-red-600/20 px-2 py-1.5 text-xs font-medium text-red-400 hover:bg-red-600/40 hover:text-red-300 transition"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -564,8 +651,8 @@ export default function MRMasterPage() {
       )}
 
       <p className="mt-6 text-xs text-neutral-500">
-        Data is stored only in this browser&apos;s local storage. It is not sent to a
-        server.
+        Check-in records are stored in the Supabase database. Settings are kept
+        in local storage only.
       </p>
 
       {/* Popup modal for errors and success feedback */}
