@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 /* ============================================================
    Types
@@ -68,6 +68,10 @@ const isWithinLast30Days = (dateStr: string) => {
 
 const normalize = (value: string) => value.trim().toLowerCase();
 
+function classNames(...classes: (string | boolean | undefined)[]): string {
+  return classes.filter(Boolean).join(" ");
+}
+
 /* ============================================================
    Page
    ============================================================ */
@@ -98,6 +102,16 @@ export default function MRMasterPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // Settings visibility — hidden by default, toggled with Ctrl+M
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Modal state for popup feedback
+  const [modal, setModal] = useState<{
+    type: "success" | "error";
+    title: string;
+    body: string;
+  } | null>(null);
+
   const date = todayDate();
   const day = todayDayName();
   const dayIndex = todayDayIndex();
@@ -117,6 +131,29 @@ export default function MRMasterPage() {
       // ignore
     }
   }, [config]);
+
+  /* ---- Ctrl+M to toggle settings ---- */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        setSettingsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  /* ---- Modal helpers ---- */
+  const showError = useCallback((title: string, body: string) => {
+    setModal({ type: "error", title, body });
+  }, []);
+
+  const showSuccess = useCallback((title: string, body: string) => {
+    setModal({ type: "success", title, body });
+  }, []);
+
+  const closeModal = () => setModal(null);
 
   /* ---- Validation helpers ---- */
   const todaysCheckins = checkins.filter((c) => c.date === date);
@@ -147,27 +184,29 @@ export default function MRMasterPage() {
 
   const handleCheckIn = () => {
     clearMessages();
+    closeModal();
 
     const name = form.name.trim();
     const company = form.company.trim();
     const phone = form.phone.trim();
 
     if (!name) {
-      setError("MR name is required.");
+      showError("MR name is required", "Please enter the MR name.");
       return;
     }
     if (!company) {
-      setError("Company is required.");
+      showError("Company is required", "Please enter the company name.");
       return;
     }
     if (!phone) {
-      setError("Phone number is required.");
+      showError("Phone number is required", "Please enter the phone number.");
       return;
     }
 
     // 1. Weekly availability for today
     if (!config.weeklyAvailability[dayIndex]) {
-      setError(
+      showError(
+        "Check-ins disabled for today",
         `Check-ins are not available on ${day}. Weekly availability is disabled for this day.`,
       );
       return;
@@ -175,15 +214,20 @@ export default function MRMasterPage() {
 
     // 2. Daily limit
     if (config.dailyLimit > 0 && todaysCount >= config.dailyLimit) {
-      setError(
+      showError(
+        "Daily limit reached",
         `Daily check-in limit of ${config.dailyLimit} for ${date} has been reached.`,
       );
       return;
     }
 
     // 3. Per-device duplicate restriction
-    if (config.perDeviceDuplicateRestriction && isDeviceDuplicateToday(phone)) {
-      setError(
+    if (
+      config.perDeviceDuplicateRestriction &&
+      isDeviceDuplicateToday(phone)
+    ) {
+      showError(
+        "Duplicate check-in on this device",
         "This device has already checked in with this phone number today.",
       );
       return;
@@ -191,7 +235,8 @@ export default function MRMasterPage() {
 
     // 4. Duplicate lookup: same phone + same name + same company in last 30 days
     if (isSameNameCompanyInLast30(phone, name, company)) {
-      setError(
+      showError(
+        "Duplicate check-in in last 30 days",
         "A check-in with the same phone number, name and company already exists in the last 30 days.",
       );
       return;
@@ -200,7 +245,8 @@ export default function MRMasterPage() {
     // 5. Only 2 check-ins in last 30 days allowed per phone number
     const recentCount = phoneCheckinsLast30(phone).length;
     if (recentCount >= 2) {
-      setError(
+      showError(
+        "30-day check-in limit reached",
         `Maximum of 2 check-ins allowed in the last 30 days for this phone number (currently ${recentCount}).`,
       );
       return;
@@ -222,25 +268,28 @@ export default function MRMasterPage() {
       localStorage.setItem(STORAGE_CHECKINS, JSON.stringify(next));
       setCheckins(next);
       setForm({ name: "", company: "", phone: "" });
-      setMessage(
+      showSuccess(
+        "Check-in saved",
         `Checked in for ${name} on ${date} (${day}) at ${nowTime()}.`,
       );
     } catch {
-      setError("Failed to save check-in to local storage.");
+      showError("Storage error", "Failed to save check-in to local storage.");
     }
   };
 
   const handleSaveConfig = () => {
     clearMessages();
+    closeModal();
     try {
       localStorage.setItem(STORAGE_CONFIG, JSON.stringify(config));
-      setMessage("Settings saved.");
+      showSuccess("Settings saved", "MR master settings have been saved.");
     } catch {
-      setError("Failed to save settings.");
+      showError("Storage error", "Failed to save settings to local storage.");
     }
   };
 
   const handleClearAll = () => {
+    closeModal();
     if (
       window.confirm(
         "Clear all check-in records and reset settings from local storage?",
@@ -251,7 +300,7 @@ export default function MRMasterPage() {
       localStorage.removeItem(STORAGE_DEVICE);
       setCheckins([]);
       setConfig(DEFAULT_CONFIG);
-      setMessage("All records cleared.");
+      showSuccess("Records cleared", "All check-in records and settings cleared.");
     }
   };
 
@@ -275,119 +324,9 @@ export default function MRMasterPage() {
         <h1 className="mt-2 text-2xl font-bold text-white">MR Check-in Controls</h1>
         <p className="mt-1 text-sm text-neutral-400">
           Configure daily limits, weekly availability and duplicate restrictions.
+          Press <span className="font-mono text-indigo-400">Ctrl + M</span> to open settings.
           Data is stored in local storage only.
         </p>
-      </div>
-
-      {error && (
-        <div className="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div className="mb-6 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-sm text-indigo-300">
-          {message}
-        </div>
-      )}
-
-      {/* Settings card */}
-      <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-6 sm:p-8 shadow-xl mb-8">
-        <h2 className="mb-4 text-sm font-semibold text-neutral-300 uppercase tracking-wider">
-          Controls
-        </h2>
-        <div className="space-y-4">
-          <div>
-            <label className="block mb-2 text-xs font-medium text-neutral-400">
-              Daily check-in limit
-            </label>
-            <div className="flex items-center gap-3">
-              <input
-                type="number"
-                min="0"
-                value={config.dailyLimit}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setConfig((prev) => ({ ...prev, dailyLimit: Number.isNaN(v) ? 0 : v }));
-                }}
-                className="w-24 rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <span className="text-sm text-neutral-500">
-                {config.dailyLimit === 0 ? "Unlimited" : `max per day`}
-              </span>
-            </div>
-          </div>
-
-          <div>
-            <label className="block mb-2 text-xs font-medium text-neutral-400">
-              Weekly availability (independent per day)
-            </label>
-            <div className="grid grid-cols-7 gap-2 text-xs">
-              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
-                (label, index) => (
-                  <div
-                    key={label}
-                    className="flex flex-col items-center gap-1"
-                  >
-                    <label className="text-neutral-400">
-                      <input
-                        type="checkbox"
-                        checked={config.weeklyAvailability[index]}
-                        onChange={() => toggleDay(index)}
-                        className="rounded border-neutral-700 bg-[#0b0c10] text-indigo-600 focus:ring-indigo-500"
-                      />
-                    </label>
-                    <span className={classNames(
-                      "text-[10px] font-medium",
-                      config.weeklyAvailability[index]
-                        ? "text-indigo-400"
-                        : "text-neutral-600",
-                    )}>
-                      {label}
-                    </span>
-                  </div>
-                ),
-              )}
-              <p className="mt-2 text-[11px] text-neutral-500">
-                {config.weeklyAvailability[dayIndex]
-                  ? `Today (${day}) is open for check-ins.`
-                  : `Today (${day}) is CLOSED for check-ins.`}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <input
-              type="checkbox"
-              checked={config.perDeviceDuplicateRestriction}
-              onChange={(e) =>
-                setConfig((prev) => ({
-                  ...prev,
-                  perDeviceDuplicateRestriction: e.target.checked,
-                }))
-              }
-              className="rounded border-neutral-700 bg-[#0b0c10] text-indigo-600 focus:ring-indigo-500"
-            />
-            <label className="text-sm text-neutral-300 cursor-pointer">
-              Restrict duplicate check-ins per device (same phone, same device,
-              once per day)
-            </label>
-          </div>
-
-          <div className="pt-4 border-t border-neutral-800">
-            <button
-              onClick={handleSaveConfig}
-              className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
-            >
-              Save settings
-            </button>
-            <button
-              onClick={handleClearAll}
-              className="ml-3 rounded-lg border border-neutral-700 bg-[#0b0c10] px-4 py-2.5 text-sm font-medium text-neutral-400 transition hover:bg-neutral-800"
-            >
-              Clear all
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* Check-in form card */}
@@ -454,12 +393,123 @@ export default function MRMasterPage() {
         </form>
 
         <div className="mt-4 text-xs text-neutral-500">
-          Restrictions applied: {config.weeklyAvailability[dayIndex] ? "" : "day closed • "}
+          Restrictions applied:{" "}
+          {!config.weeklyAvailability[dayIndex] ? "day closed • " : ""}
           {config.dailyLimit > 0 ? `daily limit ${config.dailyLimit} • ` : ""}
           {config.perDeviceDuplicateRestriction ? "per-device duplicate • " : ""}
           same phone+name+company in last 30 days • max 2 check-ins per phone in 30 days
         </div>
       </div>
+
+      {/* Settings card — hidden by default, opened with Ctrl+M */}
+      {settingsOpen && (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-6 sm:p-8 shadow-xl mb-8">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-indigo-400 uppercase tracking-wider">
+              Controls
+            </h2>
+            <button
+              onClick={() => setSettingsOpen(false)}
+              className="text-xs font-medium text-indigo-400 hover:text-indigo-300 underline"
+            >
+              Close (Ctrl+M)
+            </button>
+          </div>
+          <div className="space-y-4">
+            <div>
+              <label className="block mb-2 text-xs font-medium text-neutral-400">
+                Daily check-in limit
+              </label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="number"
+                  min="0"
+                  value={config.dailyLimit}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setConfig((prev) => ({
+                      ...prev,
+                      dailyLimit: Number.isNaN(v) ? 0 : v,
+                    }));
+                  }}
+                  className="w-24 rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <span className="text-sm text-neutral-500">
+                  {config.dailyLimit === 0 ? "Unlimited" : `max per day`}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block mb-2 text-xs font-medium text-neutral-400">
+                Weekly availability (independent per day)
+              </label>
+              <div className="grid grid-cols-7 gap-2 text-xs">
+                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
+                  (label, index) => (
+                    <div key={label} className="flex flex-col items-center gap-1">
+                      <label className="text-neutral-400">
+                        <input
+                          type="checkbox"
+                          checked={config.weeklyAvailability[index]}
+                          onChange={() => toggleDay(index)}
+                          className="rounded border-neutral-700 bg-[#0b0c10] text-indigo-600 focus:ring-indigo-500"
+                        />
+                      </label>
+                      <span className={classNames(
+                        "text-[10px] font-medium",
+                        config.weeklyAvailability[index]
+                          ? "text-indigo-400"
+                          : "text-neutral-600",
+                      )}>
+                        {label}
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+              <p className="mt-2 text-[11px] text-neutral-500">
+                {config.weeklyAvailability[dayIndex]
+                  ? `Today (${day}) is open for check-ins.`
+                  : `Today (${day}) is CLOSED for check-ins.`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                checked={config.perDeviceDuplicateRestriction}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    perDeviceDuplicateRestriction: e.target.checked,
+                  }))
+                }
+                className="rounded border-neutral-700 bg-[#0b0c10] text-indigo-600 focus:ring-indigo-500"
+              />
+              <label className="text-sm text-neutral-300 cursor-pointer">
+                Restrict duplicate check-ins per device (same phone, same device,
+                once per day)
+              </label>
+            </div>
+
+            <div className="pt-4 border-t border-neutral-800 flex gap-3">
+              <button
+                onClick={handleSaveConfig}
+                className="flex-1 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+              >
+                Save settings
+              </button>
+              <button
+                onClick={handleClearAll}
+                className="rounded-lg border border-neutral-700 bg-[#0b0c10] px-4 py-2.5 text-sm font-medium text-neutral-400 transition hover:bg-neutral-800"
+              >
+                Clear all
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Recent records */}
       {checkins.length > 0 && (
@@ -468,9 +518,7 @@ export default function MRMasterPage() {
             <h2 className="text-sm font-semibold text-neutral-300 uppercase tracking-wider">
               Recent check-ins
             </h2>
-            <p className="text-xs text-neutral-500">
-              {checkins.length} total
-            </p>
+            <p className="text-xs text-neutral-500">{checkins.length} total</p>
           </div>
 
           <div className="rounded-lg border border-neutral-800 bg-[#0b0c10]/50 overflow-hidden">
@@ -524,13 +572,56 @@ export default function MRMasterPage() {
         Data is stored only in this browser&apos;s local storage. It is not sent to a
         server.
       </p>
+
+      {/* Popup modal for errors and success feedback */}
+      {modal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={closeModal}
+            aria-hidden="true"
+          />
+          <div
+            className={classNames(
+              "w-full max-w-md rounded-xl border p-6 shadow-2xl",
+              modal.type === "error"
+                ? "border-red-500/30 bg-red-500/5 text-red-300"
+                : "border-indigo-500/30 bg-indigo-500/5 text-indigo-300",
+            )}
+          >
+            <div className="flex items-start gap-3 mb-3">
+              <div className={classNames("flex-shrink-0 mt-0.5", modal.type === "error" ? "text-red-500" : "text-indigo-500")}>
+                {modal.type === "error" ? (
+                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" /></svg>
+                ) : (
+                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l1 1a1 1 0 001.414 0l4-4a1 1 0 000-1.414z" clip-rule="evenodd" /></svg>
+                )}
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold">{modal.title}</h3>
+                <p className="mt-1 text-sm">{modal.body}</p>
+              </div>
+            </div>
+            <div className="pt-3 flex justify-end">
+              <button
+                onClick={closeModal}
+                className={classNames(
+                  "rounded-lg px-4 py-2 text-sm font-medium transition uppercase tracking-wide",
+                  modal.type === "error"
+                    ? "bg-red-600 text-white hover:bg-red-700"
+                    : "bg-indigo-600 text-white hover:bg-indigo-700",
+                )}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
-}
-
-/* ============================================================
-   tiny classNames helper (avoid external dependency)
-   ============================================================ */
-function classNames(...classes: (string | boolean | undefined)[]): string {
-  return classes.filter(Boolean).join(" ");
 }
