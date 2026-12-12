@@ -80,6 +80,7 @@ export async function POST(request: Request) {
       phone?: string;
       date?: string;
       day?: string;
+      checkinStartTime?: string;
     };
 
     const deviceId = String(body.deviceId ?? "").trim();
@@ -88,6 +89,7 @@ export async function POST(request: Request) {
     const phone = String(body.phone ?? "").trim();
     const date = body.date ?? todayDate();
     const day = body.day ?? new Date().toLocaleDateString("en-IN", { weekday: "long" });
+    const checkinStartTime = body.checkinStartTime ?? "09:00";
 
     if (!deviceId) {
       return NextResponse.json({ message: "Device ID is required" }, { status: 400 });
@@ -115,6 +117,20 @@ export async function POST(request: Request) {
         {
           message: `Check-ins are not available on ${day}. Weekly availability is disabled for this day.`,
           code: "WEEKDAY_DISABLED",
+        },
+        { status: 400 },
+      );
+    }
+
+    // 1.5. Check-in start time — check-ins allowed only at or after this time
+    const nowHHmm = new Date()
+      .toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })
+      .replace(/[^0-9:]/g, "");
+    if (checkinStartTime && nowHHmm < checkinStartTime) {
+      return NextResponse.json(
+        {
+          message: `Check-ins for today open at ${checkinStartTime}. Current time is ${nowHHmm}.`,
+          code: "CHECKIN_NOT_OPEN",
         },
         { status: 400 },
       );

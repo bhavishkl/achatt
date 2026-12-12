@@ -22,12 +22,14 @@ interface MRMasterConfig {
   dailyLimit: number;
   weeklyAvailability: boolean[]; // index 0 = Sunday … 6 = Saturday
   perDeviceDuplicateRestriction: boolean;
+  checkinStartTime: string; // HH:mm, e.g. "09:00"
 }
 
 const DEFAULT_CONFIG: MRMasterConfig = {
   dailyLimit: 5,
   weeklyAvailability: [true, true, true, true, true, true, true],
   perDeviceDuplicateRestriction: true,
+  checkinStartTime: "09:00",
 };
 
 const STORAGE_CONFIG = "mr_master_config";
@@ -226,6 +228,18 @@ export default function MRMasterPage() {
       return;
     }
 
+    // 1.5. Check-in start time — check-ins allowed only at or after this time
+    const nowHHmm = new Date()
+      .toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })
+      .replace(/[^0-9:]/g, "");
+    if (config.checkinStartTime && nowHHmm < config.checkinStartTime) {
+      showError(
+        "Check-in not yet open",
+        `Check-ins for today open at ${config.checkinStartTime}. Current time is ${nowHHmm}.`,
+      );
+      return;
+    }
+
     // 2. Daily limit
     if (config.dailyLimit > 0 && todaysCount >= config.dailyLimit) {
       showError(
@@ -287,6 +301,7 @@ export default function MRMasterPage() {
           phone,
           date,
           day,
+          checkinStartTime: config.checkinStartTime,
         }),
       });
       const data = await response.json();
@@ -361,7 +376,7 @@ export default function MRMasterPage() {
 
   const recentCheckins = [...checkins]
     .sort((a, b) => b.checkedInAt.localeCompare(a.checkedInAt))
-    .slice(0, 10);
+    .filter((c) => isWithinLast30Days(c.date));
 
   const toggleDay = (index: number) => {
     const next = [...config.weeklyAvailability];
@@ -459,12 +474,21 @@ export default function MRMasterPage() {
           </form>
         )}
 
-        <div className="mt-4 text-xs text-neutral-500">
-          Restrictions applied:{" "}
-          {!config.weeklyAvailability[dayIndex] ? "day closed • " : ""}
-          {config.dailyLimit > 0 ? `daily limit ${config.dailyLimit} • ` : ""}
-          {config.perDeviceDuplicateRestriction ? "per-device duplicate • " : ""}
-          one entry per device per day • same phone+name+company in last 30 days • max 2 check-ins per phone in 30 days
+        <div className="mt-4 text-xs text-neutral-400 grid grid-cols-2 gap-4">
+          <div>
+            <p className="text-[10px] font-medium text-neutral-500 uppercase tracking-wider mb-1">
+              Availability
+            </p>
+            <p className={classNames("text-sm font-medium", config.weeklyAvailability[dayIndex] ? "text-indigo-400" : "text-red-400")}>
+              {config.weeklyAvailability[dayIndex] ? `Open (${day})` : `Closed (${day})`}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] font-medium text-neutral-500 uppercase tracking-wider mb-1">
+              Check-in starts at
+            </p>
+            <p className="text-sm font-medium text-white font-mono">{config.checkinStartTime}</p>
+          </div>
         </div>
       </div>
 
@@ -505,6 +529,23 @@ export default function MRMasterPage() {
                   {config.dailyLimit === 0 ? "Unlimited" : `max per day`}
                 </span>
               </div>
+            </div>
+
+            <div>
+              <label className="block mb-2 text-xs font-medium text-neutral-400">
+                Check-in start time
+              </label>
+              <input
+                type="time"
+                value={config.checkinStartTime}
+                onChange={(e) =>
+                  setConfig((prev) => ({ ...prev, checkinStartTime: e.target.value }))
+                }
+                className="w-32 rounded-lg border border-neutral-700 bg-[#0b0c10] px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <span className="text-sm text-neutral-500 ml-2">
+                Check-ins allowed only at or after this time
+              </span>
             </div>
 
             <div>
