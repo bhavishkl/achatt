@@ -12,7 +12,10 @@ Last updated: 2026-12-14
 - [ ] Connect actual OTP delivery and verification (Phase 2).
 
 ## Phase 2 — MR identity and appointment configuration
-- [ ] Inspect the connected Supabase project and existing schema before adding anything.
+- [x] Inspect the app's existing auth API and Supabase client configuration.
+- [x] Identify the database project connected in the available Supabase account list — blocked: only `queueit` and `dontque` are listed, and both are paused; neither is clearly identified as the `achatt` app's database.
+- [ ] Confirm and activate the correct Supabase project before making schema changes.
+- [ ] Inspect the target project's existing schema and Auth configuration.
 - [ ] Create the minimum MR tables and indexes.
 - [ ] Enable RLS and define explicit access policies.
 - [ ] Implement approved MR identity and secure login/session handling.
