@@ -7,7 +7,8 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const password = typeof body.password === 'string' ? body.password : '';\n    const rememberMe = body.rememberMe === true;
+    const password = typeof body.password === 'string' ? body.password : '';
+    const rememberMe = body.rememberMe === true;
 
     if (!email || !password || email.length > 254 || password.length > 256) {
       return NextResponse.json({ message: 'Email and password are required' }, { status: 400 });
