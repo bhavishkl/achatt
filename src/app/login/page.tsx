@@ -65,16 +65,11 @@ export default function LoginPage() {
   };
 
   const handleQuickLogin = (account: SavedAccount) => {
-    setMessage(`Logging into ${account.email}...`);
-    const activeStorage = localStorage;
-    activeStorage.setItem('isAuthenticated', 'true');
-    activeStorage.setItem('userEmail', account.email);
-    if (account.userId) {
-      activeStorage.setItem('userId', account.userId);
-    } else {
-      activeStorage.removeItem('userId');
-    }
-    router.push('/');
+    // Saved accounts are shortcuts to the email field only; they never authenticate.
+    setEmail(account.email);
+    setPassword('');
+    setShowSavedAccounts(false);
+    setMessage('Enter your password to sign in securely.');
   };
 
   const handleSignUp = async () => {
