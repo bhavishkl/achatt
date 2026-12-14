@@ -1,42 +1,37 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { createAppSession } from '@/lib/appSession';
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcrypt';
 
 export async function POST(request: Request) {
   try {
-    const { email, password } = await request.json();
+    const body = await request.json();
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!email || !password) {
-      return new NextResponse(JSON.stringify({ message: 'Email and password are required' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    if (!email || !password || email.length > 254 || password.length > 256) {
+      return NextResponse.json({ message: 'Email and password are required' }, { status: 400 });
     }
 
-    const { data: users, error } = await supabaseAdmin
+    const { data: user, error } = await supabaseAdmin
       .from('users')
-      .select('id, email, password')
-      .eq('email', email);
+      .select('id,email,password')
+      .eq('email', email)
+      .maybeSingle();
 
     if (error) {
-      console.error('Error fetching user:', error);
-      return new NextResponse(JSON.stringify({ message: 'Internal Server Error', error: error.message }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+      console.error('Sign-in lookup failed:', error);
+      return NextResponse.json({ message: 'Unable to sign in right now' }, { status: 500 });
     }
 
-    if (!users || users.length === 0) {
-      return new NextResponse(JSON.stringify({ message: 'Invalid email or password' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return NextResponse.json({ message: 'Invalid email or password' }, { status: 401 });
     }
 
-    const user = users[0];
-    const passwordMatch = await bcrypt.compare(password, user.password);
-
-    if (!passwordMatch) {
-      return new NextResponse(JSON.stringify({ message: 'Invalid email or password' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
-    }
-
-    // For now, just return a success message.
-    // In a real application, you would create a session/JWT here.
-    return new NextResponse(JSON.stringify({ message: 'Sign in successful', userId: user.id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-
-  } catch (error: any) {
-    console.error('Signin error:', error);
-    return new NextResponse(JSON.stringify({ message: 'Internal Server Error', error: error.message }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    await createAppSession(user.id);
+    return NextResponse.json({ message: 'Sign in successful', userId: user.id, email: user.email });
+  } catch (error) {
+    console.error('Sign-in error:', error);
+    return NextResponse.json({ message: 'Unable to sign in right now' }, { status: 500 });
   }
 }
