@@ -34,6 +34,7 @@ export default function AppHeader({ children }: AppHeaderProps) {
   const [authLoaded, setAuthLoaded] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+  const isMrRoute = pathname === "/mr" || pathname.startsWith("/mr/");
   const setCompanyId = useAppStore((s) => s.setCompanyId);
 
   const LONG_PRESS_DURATION = 700;
@@ -60,6 +61,11 @@ export default function AppHeader({ children }: AppHeaderProps) {
   }, []);
 
   useEffect(() => {
+    if (isMrRoute) {
+      setAuthLoaded(true);
+      return;
+    }
+
     setAuthState({
       isAuthenticated:
         (sessionStorage.getItem("isAuthenticated") ?? localStorage.getItem("isAuthenticated")) === "true",
@@ -67,10 +73,10 @@ export default function AppHeader({ children }: AppHeaderProps) {
       userId: sessionStorage.getItem("userId") ?? localStorage.getItem("userId"),
     });
     setAuthLoaded(true);
-  }, []);
+  }, [isMrRoute]);
 
   useEffect(() => {
-    if (!authLoaded) return;
+    if (isMrRoute || !authLoaded) return;
 
     if (!authState.isAuthenticated) {
       if (pathname !== "/login") {
@@ -109,7 +115,7 @@ export default function AppHeader({ children }: AppHeaderProps) {
     return () => {
       isCancelled = true;
     };
-  }, [authLoaded, authState.isAuthenticated, authState.userId, pathname, router, setCompanyId]);
+  }, [isMrRoute, authLoaded, authState.isAuthenticated, authState.userId, pathname, router, setCompanyId]);
 
   useEffect(() => {
     if (!isMobileNavOpen) {
@@ -142,15 +148,12 @@ export default function AppHeader({ children }: AppHeaderProps) {
     setIsCompanyModalOpen(false);
   };
 
-  if (pathname === "/login") {
+  // The MR portal deliberately bypasses the hospital shell and its login redirect.
+  if (isMrRoute || pathname === "/login") {
     return <>{children}</>;
   }
 
-  if (!authLoaded) {
-    return null;
-  }
-
-  if (!authState.isAuthenticated) {
+  if (!authLoaded || !authState.isAuthenticated) {
     return null;
   }
 
@@ -209,7 +212,6 @@ export default function AppHeader({ children }: AppHeaderProps) {
         <header className="app-header sticky top-0 z-40 border-b border-neutral-800 bg-neutral-950/95 backdrop-blur">
           <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
-              {/* Mobile Toggle */}
               <button
                 type="button"
                 onClick={() => {
@@ -225,13 +227,12 @@ export default function AppHeader({ children }: AppHeaderProps) {
                 onTouchEnd={cancelLongPress}
                 onMouseLeave={cancelLongPress}
                 onTouchCancel={cancelLongPress}
-                className="inline-flex shrink-0 h-10 w-10 items-center justify-center rounded-xl border border-neutral-800 bg-neutral-900 text-neutral-200 lg:hidden"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-neutral-800 bg-neutral-900 text-neutral-200 lg:hidden"
                 aria-label="Open mobile navigation"
               >
                 <span className="text-lg">☰</span>
               </button>
 
-              {/* Desktop Toggle */}
               <button
                 type="button"
                 onClick={() => {
@@ -247,7 +248,7 @@ export default function AppHeader({ children }: AppHeaderProps) {
                 onTouchEnd={cancelLongPress}
                 onMouseLeave={cancelLongPress}
                 onTouchCancel={cancelLongPress}
-                className="hidden shrink-0 h-10 w-10 items-center justify-center rounded-xl border border-neutral-800 bg-neutral-900 text-neutral-200 lg:inline-flex"
+                className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-neutral-800 bg-neutral-900 text-neutral-200 lg:inline-flex"
                 aria-label="Toggle desktop navigation"
               >
                 <span className="text-lg">☰</span>
