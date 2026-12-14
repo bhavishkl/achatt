@@ -66,13 +66,40 @@ export default function AppHeader({ children }: AppHeaderProps) {
       return;
     }
 
-    setAuthState({
-      isAuthenticated:
-        (sessionStorage.getItem("isAuthenticated") ?? localStorage.getItem("isAuthenticated")) === "true",
-      userEmail: sessionStorage.getItem("userEmail") ?? localStorage.getItem("userEmail"),
-      userId: sessionStorage.getItem("userId") ?? localStorage.getItem("userId"),
-    });
-    setAuthLoaded(true);
+    let cancelled = false;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const data = await response.json();
+        return data?.authenticated && data?.user ? data.user : null;
+      })
+      .then((user) => {
+        if (cancelled) return;
+        if (user?.id) {
+          setAuthState({ isAuthenticated: true, userEmail: user.email ?? null, userId: user.id });
+          sessionStorage.setItem("isAuthenticated", "true");
+          sessionStorage.setItem("userEmail", user.email ?? "");
+          sessionStorage.setItem("userId", user.id);
+          localStorage.removeItem("isAuthenticated");
+          localStorage.removeItem("userEmail");
+          localStorage.removeItem("userId");
+        } else {
+          setAuthState({ isAuthenticated: false, userEmail: null, userId: null });
+          sessionStorage.removeItem("isAuthenticated");
+          sessionStorage.removeItem("userEmail");
+          sessionStorage.removeItem("userId");
+          localStorage.removeItem("isAuthenticated");
+          localStorage.removeItem("userEmail");
+          localStorage.removeItem("userId");
+        }
+        setAuthLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAuthState({ isAuthenticated: false, userEmail: null, userId: null });
+        setAuthLoaded(true);
+      });
+    return () => { cancelled = true; };
   }, [isMrRoute]);
 
   useEffect(() => {
@@ -129,17 +156,21 @@ export default function AppHeader({ children }: AppHeaderProps) {
     };
   }, [isMobileNavOpen]);
 
-  const handleSignOut = () => {
-    sessionStorage.removeItem("isAuthenticated");
-    sessionStorage.removeItem("userEmail");
-    sessionStorage.removeItem("userId");
-    localStorage.removeItem("isAuthenticated");
-    localStorage.removeItem("userEmail");
-    localStorage.removeItem("userId");
-    setCompanyId(null);
-    setCompany(null);
-    setIsMobileNavOpen(false);
-    router.push("/login");
+  const handleSignOut = async () => {
+    try {
+      await fetch("/api/auth/signout", { method: "POST" });
+    } finally {
+      sessionStorage.removeItem("isAuthenticated");
+      sessionStorage.removeItem("userEmail");
+      sessionStorage.removeItem("userId");
+      localStorage.removeItem("isAuthenticated");
+      localStorage.removeItem("userEmail");
+      localStorage.removeItem("userId");
+      setCompanyId(null);
+      setCompany(null);
+      setIsMobileNavOpen(false);
+      router.push("/login");
+    }
   };
 
   const handleCompanyCreated = (newCompany: Company) => {
