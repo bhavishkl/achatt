@@ -19,8 +19,8 @@ Last updated: 2026-12-14
 - [x] Create the isolated MR appointment schema and indexes in Supabase.
 - [x] Enable RLS and revoke direct `anon`/`authenticated` table access; grant server-side `service_role` access only.
 - [x] Add the matching versioned SQL migration at `supabase/migrations/202612140001_create_mr_appointment_core.sql`.
-- [ ] Implement approved MR identity and secure login/session handling.
-- [ ] Confirm/configure Supabase phone OTP provider and SMS delivery before enabling OTP.
+- [ ] Implement approved MR identity and secure login/session handling.\n- [x] Add database-backed hospital app sessions with hashed opaque tokens, expiry, HttpOnly/SameSite cookies, session verification and revocation.\n- [x] Update hospital app shell to read verified server sessions instead of trusting localStorage authentication flags.\n- [x] Remove the saved-account quick-login authentication bypass (saved accounts now only prefill the email).\n- [ ] Verify all existing company/user routes derive identity from the server session rather than trusting request-supplied userId values.
+- [ ] Confirm/configure Supabase phone OTP provider and SMS delivery before enabling OTP.\n- [ ] Run build/typecheck and end-to-end authentication regression tests; connector writes have not been locally compiled.
 - [ ] Add the hospital appointment settings UI.
 - [ ] Configure weekly availability, time range, slot duration, capacity, blocked dates, and hospital coordinates.
 - [ ] Add a secure hospital-admin authorization mechanism for MR settings and approvals.
