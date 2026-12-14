@@ -13,14 +13,19 @@ Last updated: 2026-12-14
 
 ## Phase 2 — MR identity and appointment configuration
 - [x] Inspect the app's existing auth API and Supabase client configuration.
-- [x] Identify the database project connected in the available Supabase account list — blocked: only `queueit` and `dontque` are listed, and both are paused; neither is clearly identified as the `achatt` app's database.
-- [ ] Confirm and activate the correct Supabase project before making schema changes.
-- [ ] Inspect the target project's existing schema and Auth configuration.
-- [ ] Create the minimum MR tables and indexes.
-- [ ] Enable RLS and define explicit access policies.
+- [x] Identify the correct active Supabase project: `achatt` (`uxnxprdibvxttezreqww`).
+- [x] Inspect existing `companies` and `users` schema and RLS policies.
+- [x] Remove the two legacy MR master tables after checking dependencies.
+- [x] Create the isolated MR appointment schema and indexes in Supabase.
+- [x] Enable RLS and revoke direct `anon`/`authenticated` table access; grant server-side `service_role` access only.
+- [x] Add the matching versioned SQL migration at `supabase/migrations/202612140001_create_mr_appointment_core.sql`.
 - [ ] Implement approved MR identity and secure login/session handling.
-- [ ] Add the minimum hospital appointment settings UI.
+- [ ] Confirm/configure Supabase phone OTP provider and SMS delivery before enabling OTP.
+- [ ] Add the hospital appointment settings UI.
 - [ ] Configure weekly availability, time range, slot duration, capacity, blocked dates, and hospital coordinates.
+- [ ] Add a secure hospital-admin authorization mechanism for MR settings and approvals.
+
+**Security blocker:** The current hospital login API only returns a user ID; it does not establish a verifiable server session. The `users` table is a separate custom email/password store, and Supabase Auth currently has zero users. Do not use localStorage identity or the existing sessionless sign-in response to authorize privileged MR settings or booking APIs. MR tables intentionally have no client-facing policies yet, so browser access remains denied until the server routes enforce authorization.
 
 ## Phase 3 — Appointment booking
 - [ ] Calculate available dates and slots from saved settings.
