@@ -96,7 +96,7 @@ export default function MrAdminPage() {
       <div className="mx-auto max-w-5xl space-y-7">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-5">
           <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">ACHATT HOSPITAL</p><h1 className="mt-2 text-2xl font-semibold">MR appointments setup</h1><p className="mt-1 text-sm text-slate-400">Manage approved representatives and appointment availability.</p></div>
-          <button onClick={() => router.push("/")} className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Hospital dashboard</button>
+          <div className="flex gap-2"><button onClick={() => router.push("/mr/admin/calendar")} className="rounded-lg border border-cyan-400/40 px-3 py-2 text-sm text-cyan-200">Special dates</button><button onClick={() => router.push("/")} className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Hospital dashboard</button></div>
         </header>
         {error && <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
         {notice && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">{notice}</p>}
