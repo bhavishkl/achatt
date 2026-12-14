@@ -9,7 +9,7 @@ export function hashSessionToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function createAppSession(userId: string) {
+export async function createAppSession(userId: string, rememberMe = false) {
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
   const { error } = await supabaseAdmin.from('app_sessions').insert({
@@ -25,7 +25,7 @@ export async function createAppSession(userId: string) {
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    expires: expiresAt,
+    ...(rememberMe ? { expires: expiresAt } : {}),
   });
 }
 
