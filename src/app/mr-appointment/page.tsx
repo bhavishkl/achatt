@@ -8,6 +8,7 @@ type Hospital = {
   checkin_start_time: string | null; mr_visit_time: string | null;
   daily_slot_limit: number; latitude: number | null; longitude: number | null;
 };
+type DeviceAppointment = { id: string; company_id: string; mr_name: string; phone: string; appointment_date: string; checkin_start_time: string; mr_visit_time: string; status: string; created_at: string; company_name?: string };
 type BookingResult = {
   id: string; mr_name: string; appointment_date: string;
   checkin_start_time: string; mr_visit_time: string;
@@ -40,6 +41,11 @@ export default function MrAppointmentPage() {
   const [saving, setSaving] = useState(false);
   const [bookingError, setBookingError] = useState("");
   const [bookingSuccess, setBookingSuccess] = useState<BookingResult | null>(null);
+  const [deviceId, setDeviceId] = useState("");
+  const [deviceEntries, setDeviceEntries] = useState<DeviceAppointment[]>([]);
+  const [deviceEntriesLoading, setDeviceEntriesLoading] = useState(false);
+  const [deviceEntriesError, setDeviceEntriesError] = useState("");
+  const [exitingEntry, setExitingEntry] = useState("");
 
   const loadHospitals = useCallback(async () => {
     setLoading(true); setError("");
@@ -54,6 +60,29 @@ export default function MrAppointmentPage() {
   }, []);
 
   useEffect(() => { void loadHospitals(); }, [loadHospitals]);
+
+  useEffect(() => {
+    let id = localStorage.getItem("achatt_mr_device_id");
+    if (!id) {
+      id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); });
+      localStorage.setItem("achatt_mr_device_id", id);
+    }
+    setDeviceId(id);
+  }, []);
+
+  const loadDeviceEntries = useCallback(async (id: string) => {
+    if (!id) return;
+    setDeviceEntriesLoading(true); setDeviceEntriesError("");
+    try {
+      const response = await fetch(`/api/mr-appointment/device-entries?deviceId=${encodeURIComponent(id)}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Unable to load this device appointments.");
+      setDeviceEntries(Array.isArray(result.appointments) ? result.appointments : []);
+    } catch (error) { setDeviceEntriesError(error instanceof Error ? error.message : "Unable to load appointments."); }
+    finally { setDeviceEntriesLoading(false); }
+  }, []);
+
+  useEffect(() => { if (deviceId) void loadDeviceEntries(deviceId); }, [deviceId, loadDeviceEntries]);
 
   const requestLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -110,19 +139,41 @@ export default function MrAppointmentPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId: selectedHospital.company_id, mrName, phone,
-          appointmentDate: selectedDate, latitude: gps.latitude,
+          appointmentDate: selectedDate, deviceId, latitude: gps.latitude,
           longitude: gps.longitude, locationAccuracy: gps.accuracy,
         }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Could not book this appointment.");
       setBookingSuccess(result.appointment as BookingResult);
+      await loadDeviceEntries(deviceId);
       setSelectedHospital(null); setMrName(""); setPhone(""); setGps(null);
       await loadHospitals();
     } catch (err) {
       setBookingError(err instanceof Error ? err.message : "Could not book this appointment.");
       await loadHospitals();
     } finally { setSaving(false); }
+  };
+
+  const exitAppointment = async (appointmentId: string) => {
+    if (!window.confirm("Exit this appointment? It will be marked cancelled and the slot released.")) return;
+    setExitingEntry(appointmentId);
+    setDeviceEntriesError("");
+    try {
+      const response = await fetch("/api/mr-appointment/exit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appointmentId, deviceId }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Could not exit appointment.");
+      await loadDeviceEntries(deviceId);
+      await loadHospitals();
+    } catch (error) {
+      setDeviceEntriesError(error instanceof Error ? error.message : "Could not exit appointment.");
+    } finally {
+      setExitingEntry("");
+    }
   };
 
   return (
@@ -152,6 +203,17 @@ export default function MrAppointmentPage() {
           <p className="mt-3 text-xs text-emerald-800">Status: Pending.</p>
           <button type="button" onClick={() => setBookingSuccess(null)} className="mt-2 text-sm font-semibold text-emerald-800 underline">Dismiss</button>
         </section>}
+
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Your device appointments</h2><p className="mt-1 text-xs text-slate-500">Appointments created from this browser/device.</p></div><button type="button" onClick={() => void loadDeviceEntries(deviceId)} disabled={!deviceId || deviceEntriesLoading} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50">{deviceEntriesLoading ? "Loading…" : "Refresh"}</button></div>
+          {deviceEntriesError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{deviceEntriesError}</p>}
+          {deviceEntriesLoading && deviceEntries.length === 0 ? <p className="mt-3 text-sm text-slate-500">Loading your entries…</p> :
+            deviceEntries.length === 0 ? <p className="mt-3 text-sm text-slate-500">No appointments booked from this device yet.</p> :
+            <div className="mt-3 divide-y divide-slate-100">{deviceEntries.map((entry) => <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div><p className="font-semibold">{entry.mr_name} · {entry.company_name || "Hospital"}</p><p className="mt-1 text-sm text-slate-600">{formatDate(entry.appointment_date)} · Check-in {formatTime(entry.checkin_start_time)} · Visit {formatTime(entry.mr_visit_time)}</p><p className="mt-1 text-xs text-slate-500">Booking {entry.id.slice(0, 8).toUpperCase()} · {entry.status}</p></div>
+              {["pending", "confirmed"].includes(entry.status) && <button type="button" onClick={() => void exitAppointment(entry.id)} disabled={exitingEntry === entry.id} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{exitingEntry === entry.id ? "Exiting…" : "Exit appointment"}</button>}
+            </div>)}</div>}
+        </section>
 
         {loading && hospitals.length === 0 && <div className="rounded-2xl border bg-white p-6 text-sm text-slate-600">Loading hospitals…</div>}
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}<button type="button" onClick={() => void loadHospitals()} className="ml-2 font-semibold underline">Try again</button></div>}

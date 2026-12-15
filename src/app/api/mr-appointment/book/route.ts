@@ -14,8 +14,9 @@ export async function POST(request: Request) {
     const latitude = body.latitude == null ? null : Number(body.latitude);
     const longitude = body.longitude == null ? null : Number(body.longitude);
     const accuracy = body.locationAccuracy == null ? null : Number(body.locationAccuracy);
+    const deviceId = String(body.deviceId ?? "").trim();
 
-    if (!companyId || mrName.length < 2 || mrName.length > 120 ||
+    if (!companyId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId) || mrName.length < 2 || mrName.length > 120 ||
         !PHONE_RE.test(phone) || !DATE_RE.test(appointmentDate)) {
       return NextResponse.json(
         { message: "Enter a valid name and 10-digit Indian mobile number." },
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
       p_latitude: latitude,
       p_longitude: longitude,
       p_location_accuracy_m: accuracy,
+      p_device_id: deviceId,
     });
 
     if (error) {

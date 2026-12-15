@@ -36,6 +36,7 @@ export default function MrMasterPage() {
   const [appointments, setAppointments] = useState<AppointmentEntry[]>([]);
   const [appointmentsLoading, setAppointmentsLoading] = useState(false);
   const [appointmentsError, setAppointmentsError] = useState("");
+  const [deletingAppointment, setDeletingAppointment] = useState("");
 
   useEffect(() => {
     setUserId(sessionStorage.getItem("userId") ?? localStorage.getItem("userId") ?? "");
@@ -100,6 +101,18 @@ export default function MrMasterPage() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save MR settings.");
     } finally { setSaving(false); }
+  };
+
+  const deleteAppointment = async (appointmentId: string) => {
+    if (!window.confirm("Permanently delete this appointment entry? This cannot be undone.")) return;
+    setDeletingAppointment(appointmentId); setAppointmentsError("");
+    try {
+      const response = await fetch("/api/mr-master/appointments", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ companyId, userId, appointmentId }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Could not delete appointment.");
+      setAppointments((current) => current.filter((entry) => entry.id !== appointmentId));
+    } catch (error) { setAppointmentsError(error instanceof Error ? error.message : "Could not delete appointment."); }
+    finally { setDeletingAppointment(""); }
   };
 
   const formatDate = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
@@ -178,7 +191,7 @@ export default function MrMasterPage() {
                   </div>
                   {entries.length ? <div className="divide-y divide-neutral-800">{entries.map((entry) => <div key={entry.id} className="grid gap-2 px-4 py-4 sm:grid-cols-2">
                     <div><p className="font-semibold">{entry.mr_name}</p><p className="mt-1 text-sm text-neutral-400">{entry.phone}</p><p className="mt-1 text-xs text-neutral-500">ID: {entry.id.slice(0, 8).toUpperCase()}</p></div>
-                    <div className="sm:text-right"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === "confirmed" ? "bg-emerald-500/10 text-emerald-300" : entry.status === "cancelled" ? "bg-red-500/10 text-red-300" : "bg-amber-500/10 text-amber-300"}`}>{entry.status}</span><p className="mt-2 text-xs text-neutral-400">Check-in {entry.checkin_start_time?.slice(0, 5)} · Visit {entry.mr_visit_time?.slice(0, 5)}</p><p className="mt-1 text-xs text-neutral-500">GPS ±{entry.location_accuracy_m == null ? "—" : Math.round(entry.location_accuracy_m) + " m"}</p></div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end"><div className="sm:text-right"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === "confirmed" ? "bg-emerald-500/10 text-emerald-300" : entry.status === "cancelled" ? "bg-red-500/10 text-red-300" : "bg-amber-500/10 text-amber-300"}`}>{entry.status}</span><p className="mt-2 text-xs text-neutral-400">Check-in {entry.checkin_start_time?.slice(0, 5)} · Visit {entry.mr_visit_time?.slice(0, 5)}</p><p className="mt-1 text-xs text-neutral-500">GPS ±{entry.location_accuracy_m == null ? "—" : Math.round(entry.location_accuracy_m) + " m"}</p></div><button type="button" onClick={() => void deleteAppointment(entry.id)} disabled={deletingAppointment === entry.id} className="rounded-lg border border-red-900/70 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-950/50 disabled:opacity-50">{deletingAppointment === entry.id ? "Deleting…" : "Delete entry"}</button></div>
                   </div>)}</div> : <p className="px-4 py-4 text-sm text-neutral-500">No bookings for this date.</p>}
                 </div>;
               })}
