@@ -45,11 +45,11 @@ export async function PUT(request: Request) {
     if (companyError) return NextResponse.json({ message: companyError.message }, { status: 500 });
 
     const availableDates = Array.isArray(body.availableDates)
-      ? [...new Set(body.availableDates.filter((date: unknown) => typeof date === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(date)))].sort()
+      ? [...new Set(body.availableDates.filter((date: unknown) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)))].sort()
       : [];
     const dailySlotLimit = Number(body.dailySlotLimit);
     if (!Number.isInteger(dailySlotLimit) || dailySlotLimit < 1 || dailySlotLimit > 500) return NextResponse.json({ message: "Daily slot limit must be between 1 and 500." }, { status: 400 });
-    if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(body.checkinStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(body.mrVisitTime)) return NextResponse.json({ message: "Enter valid appointment times." }, { status: 400 });
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(body.checkinStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.mrVisitTime)) return NextResponse.json({ message: "Enter valid appointment times." }, { status: 400 });
 
     const latitude = body.latitude === "" || body.latitude == null ? null : Number(body.latitude);
     const longitude = body.longitude === "" || body.longitude == null ? null : Number(body.longitude);
