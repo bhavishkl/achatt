@@ -178,3 +178,11 @@
   - Transaction history table with account filter dropdown (All Accounts or specific account), showing date, account, type, description, amount, and delete action
   - Remaining balance computed from transactions (credits add, debits subtract)
   - Matches the app's dark theme (neutral-950)
+
+- **MR Appointment Booking**:
+  - Added dedicated `public.mr_appointments` table, separate from the existing general `appointments` table. Stores hospital/company, MR name, mobile, city/place, appointment date, check-in and MR visit time snapshots, optional GPS coordinates, status, and timestamps.
+  - Enabled RLS and restricted table access to the server-side `service_role`; public clients cannot read booking records directly.
+  - Added `create_mr_appointment` database function. It serializes booking attempts per hospital/date with an advisory transaction lock, validates the date against `mr_master.available_dates`, and enforces `daily_slot_limit` against pending/confirmed bookings.
+  - Added `POST /api/mr-appointment/book` for validated booking requests and updated `GET /api/mr-appointment/hospitals` to include live booked/remaining slot counts.
+  - Rebuilt `/mr-appointment` with date-level availability, booking form, name/mobile/place inputs, optional user-triggered GPS capture, submission feedback, and booking confirmation.
+  - Migration source: `migrations/20261215_create_mr_appointment_entries.sql`; migration applied to the Achatt Supabase project.
