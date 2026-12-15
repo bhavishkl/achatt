@@ -187,6 +187,7 @@ export default function MrAppointmentPage() {
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div><p className="text-xs text-slate-500">Daily capacity left</p><p className="mt-1 text-sm font-semibold text-emerald-700">{remaining} of {hospital.dailyLimit}</p></div>
+                  <div><p className="text-xs text-slate-500">Appointment check-in starts at</p><p className="mt-1 text-sm font-semibold">{formatTime(hospital.startTime)}</p></div>
                 </div>
                 <a href={mapsUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:text-blue-900">↗ View hospital location on map</a>
               </div>
@@ -197,27 +198,21 @@ export default function MrAppointmentPage() {
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 font-bold text-blue-700">2</span>
                 <div><h2 className="font-semibold">Choose date and time</h2><p className="text-xs text-slate-500">Only dates configured by the hospital are shown.</p></div>
               </div>
-              <p className="mb-2 text-sm font-medium text-slate-700">Available dates</p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {hospital.availableDates.map((date) => (
-                  <button key={date} type="button" onClick={() => { setSelectedDate(date); setSelectedTime(""); }}
-                    className={`rounded-xl border px-3 py-3 text-left transition ${selectedDate === date ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600" : "border-slate-200 bg-white hover:border-slate-400"}`}>
-                    <span className="block text-sm font-semibold">{formatDate(date)}</span>
-                    <span className="mt-1 block text-xs text-slate-500">Available</span>
-                  </button>
-                ))}
-              </div>
-              <div className="mt-5 flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-slate-700">Available time slots</p>
-                <span className="text-xs text-slate-500">{availableSlots.length} slots shown</span>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {availableSlots.map((time) => (
-                  <button key={time} type="button" onClick={() => setSelectedTime(time)}
-                    className={`rounded-xl border px-3 py-3 text-sm font-semibold transition ${selectedTime === time ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-blue-400"}`}>
-                    {formatTime(time)}
-                  </button>
-                ))}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-2 block text-sm font-medium text-slate-700">Available date</span>
+                  <select value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); setSelectedTime(""); }} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100">
+                    <option value="">Select an available date</option>
+                    {hospital.availableDates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-2 block text-sm font-medium text-slate-700">Available time slot</span>
+                  <select value={selectedTime} onChange={(event) => setSelectedTime(event.target.value)} disabled={!selectedDate || availableSlots.length === 0} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100">
+                    <option value="">Select a time slot</option>
+                    {availableSlots.map((time) => <option key={time} value={time}>{formatTime(time)}</option>)}
+                  </select>
+                </label>
               </div>
               {availableSlots.length === 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">No appointment slots are currently available for this hospital.</p>}
             </section>
