@@ -160,7 +160,7 @@ export default function MrAppointmentPage() {
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-3xl text-emerald-600">✓</div>
             <p className="mt-5 text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Preview saved</p>
             <h1 className="mt-2 text-2xl font-bold">Appointment details captured</h1>
-            <p className="mt-2 text-sm leading-6 text-slate-500">Your details are shown below as a UI demonstration. This preview does not send a booking to the hospital.</p>
+            
             <div className="mt-6 rounded-2xl bg-slate-50 p-5 text-left">
               <p className="font-semibold">{hospital.name}</p>
               <p className="mt-1 text-sm text-slate-500">{hospital.address}</p>
@@ -187,17 +187,17 @@ export default function MrAppointmentPage() {
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-700 text-xl text-white">+</div>
-            <div><p className="text-sm font-bold tracking-tight">Hospital Visits</p><p className="text-xs text-slate-500">Medical representative appointments</p></div>
+            <div><p className="text-sm font-bold tracking-tight">Hospital Visits</p></div>
           </div>
-          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">No login required</span>
+          
         </div>
       </header>
 
       <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 sm:py-10">
         <div className="mb-7">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">MR appointment portal</p>
+          
           <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Book a hospital visit</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Choose a hospital, check its visit schedule and available capacity, then submit your appointment details.</p>
+          
         </div>
 
         <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -205,7 +205,7 @@ export default function MrAppointmentPage() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <div className="mb-5 flex items-center gap-3">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 font-bold text-blue-700">1</span>
-                <div><h2 className="font-semibold">Select hospital</h2><p className="text-xs text-slate-500">Hospital schedules load when you select a hospital.</p></div>
+                <div><h2 className="font-semibold">Select hospital</h2></div>
               </div>
               <label className="block">
                 <span className="mb-2 block text-sm font-medium text-slate-700">Hospital name</span>
@@ -244,7 +244,7 @@ export default function MrAppointmentPage() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <div className="mb-5 flex items-center gap-3">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 font-bold text-blue-700">2</span>
-                <div><h2 className="font-semibold">Choose date and time</h2><p className="text-xs text-slate-500">Only dates configured by the hospital are shown.</p></div>
+                <div><h2 className="font-semibold">Choose date and time</h2></div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
@@ -268,7 +268,7 @@ export default function MrAppointmentPage() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <div className="mb-5 flex items-center gap-3">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 font-bold text-blue-700">3</span>
-                <div><h2 className="font-semibold">Your details</h2><p className="text-xs text-slate-500">No account or password needed.</p></div>
+                <div><h2 className="font-semibold">Your details</h2></div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="sm:col-span-2"><span className="mb-2 block text-sm font-medium text-slate-700">Full name</span><input required value={name} onChange={(event) => setName(event.target.value)} placeholder="Enter your full name" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" /></label>
@@ -283,7 +283,7 @@ export default function MrAppointmentPage() {
 
           <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-6">
             <h2 className="font-semibold">Appointment summary</h2>
-            <p className="mt-1 text-xs text-slate-500">Review your selection before submitting.</p>
+            
             <div className="mt-5 space-y-4">
               <div><p className="text-xs text-slate-500">Hospital</p><p className="mt-1 text-sm font-semibold">{hospital.name}</p></div>
               <div className="border-t border-slate-100 pt-3"><p className="text-xs text-slate-500">Appointment date</p><p className="mt-1 text-sm font-semibold">{selectedDate ? formatDate(selectedDate) : "Not selected"}</p></div>
@@ -291,7 +291,7 @@ export default function MrAppointmentPage() {
               <div className="border-t border-slate-100 pt-3"><p className="text-xs text-slate-500">Representative</p><p className="mt-1 text-sm font-semibold">{name || "Not entered"}</p></div>
               <div className="border-t border-slate-100 pt-3"><p className="text-xs text-slate-500">Contact</p><p className="mt-1 text-sm font-semibold">{phone || "Not entered"}</p></div>
             </div>
-            <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">No login required. Select a hospital to view its configured visit schedule and capacity.</div>
+            
           </aside>
         </form>
       </div>
