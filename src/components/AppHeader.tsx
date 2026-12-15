@@ -71,7 +71,7 @@ export default function AppHeader({ children }: AppHeaderProps) {
   }, []);
 
   useEffect(() => {
-    if (!authLoaded) return;
+    if (pathname === "/mr-appointment" || !authLoaded) return;
 
     if (!authState.isAuthenticated) {
       if (pathname !== "/login") {
@@ -143,7 +143,7 @@ export default function AppHeader({ children }: AppHeaderProps) {
     setIsCompanyModalOpen(false);
   };
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || pathname === "/mr-appointment") {
     return <>{children}</>;
   }
 
