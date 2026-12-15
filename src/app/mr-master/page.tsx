@@ -8,7 +8,6 @@ export default function MrMasterPage() {
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [dateToAdd, setDateToAdd] = useState(today);
   const [startTime, setStartTime] = useState("09:00");
-  const [visitTime, setVisitTime] = useState("10:00");
   const [slotLimit, setSlotLimit] = useState("20");
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
@@ -99,7 +98,7 @@ export default function MrMasterPage() {
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-xl">🕘</div>
                 <div>
                   <h2 className="font-semibold">Appointment timing & capacity</h2>
-                  <p className="mt-1 text-sm text-neutral-400">Set the appointment check-in time, MR visit time and maximum number of appointments.</p>
+                  <p className="mt-1 text-sm text-neutral-400">Set the daily starting time and maximum number of MR appointments.</p>
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -108,12 +107,6 @@ export default function MrMasterPage() {
                   <input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)}
                     className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-3 text-sm text-white outline-none focus:border-blue-500" />
                   <span className="mt-2 block text-xs text-neutral-500">First available appointment of the day.</span>
-                </label>
-                <label>
-                  <span className="mb-2 block text-sm font-medium text-neutral-300">MR visit time</span>
-                  <input type="time" value={visitTime} onChange={(event) => setVisitTime(event.target.value)}
-                    className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-3 text-sm text-white outline-none focus:border-blue-500" />
-                  <span className="mt-2 block text-xs text-neutral-500">Time at which the medical representative should visit the hospital.</span>
                 </label>
                 <label>
                   <span className="mb-2 block text-sm font-medium text-neutral-300">Maximum slots per day</span>
@@ -174,10 +167,6 @@ export default function MrMasterPage() {
                 <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
                   <span className="text-sm text-neutral-400">Start time</span>
                   <span className="text-sm font-semibold tabular-nums">{startTime || "—"}</span>
-                </div>
-                <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
-                  <span className="text-sm text-neutral-400">MR visit time</span>
-                  <span className="text-sm font-semibold tabular-nums">{visitTime || "—"}</span>
                 </div>
                 <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
                   <span className="text-sm text-neutral-400">Daily slot limit</span>

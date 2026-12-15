@@ -93,6 +93,9 @@ export default function MrAppointmentPage() {
   const [organisation, setOrganisation] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locationStatus, setLocationStatus] = useState("");
+  const [locationLoading, setLocationLoading] = useState(false);
 
   const hospital = HOSPITALS.find((item) => item.id === hospitalId) ?? HOSPITALS[0];
   const slots = useMemo(() => buildSlots(hospital), [hospital]);
@@ -100,6 +103,32 @@ export default function MrAppointmentPage() {
   const availableSlots = slots.slice(0, remaining);
   const mapsUrl = `https://www.google.com/maps?q=${hospital.latitude},${hospital.longitude}`;
 
+  const requestLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationStatus("Location is not supported by this browser.");
+      return;
+    }
+
+    setLocationLoading(true);
+    setLocationStatus("Waiting for location permission…");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+        setLocationStatus("Your current location was detected.");
+        setLocationLoading(false);
+      },
+      (locationError) => {
+        const message = locationError.code === locationError.PERMISSION_DENIED
+          ? "Location permission was denied. Allow location access in your browser settings and try again."
+          : locationError.code === locationError.POSITION_UNAVAILABLE
+            ? "Your current location is unavailable. Check that GPS is enabled and try again."
+            : "Location request timed out. Please try again.";
+        setLocationStatus(message);
+        setLocationLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+    );
+  };
   const chooseHospital = (id: string) => {
     const nextHospital = HOSPITALS.find((item) => item.id === id) ?? HOSPITALS[0];
     setHospitalId(id);
@@ -193,6 +222,20 @@ export default function MrAppointmentPage() {
                   <div><p className="text-xs text-slate-500">Daily capacity left</p><p className="mt-1 text-sm font-semibold text-emerald-700">{remaining} of {hospital.dailyLimit}</p></div>
                   <div><p className="text-xs text-slate-500">Appointment check-in starts at</p><p className="mt-1 text-sm font-semibold">{formatTime(hospital.startTime)}</p></div>
                   <div><p className="text-xs text-slate-500">MR visit time</p><p className="mt-1 text-sm font-semibold">{formatTime(hospital.visitTime)}</p></div>
+                </div>
+                <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/70 p-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-800">Share your GPS location</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">Allow location access to help identify your current position and navigate to the hospital.</p>
+                    </div>
+                    <button type="button" onClick={requestLocation} disabled={locationLoading}
+                      className="shrink-0 rounded-lg bg-blue-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60">
+                      {locationLoading ? "Detecting…" : userLocation ? "Refresh location" : "Use my current location"}
+                    </button>
+                  </div>
+                  {locationStatus && <p role="status" className="mt-2 text-xs text-slate-700">{locationStatus}</p>}
+                  {userLocation && <p className="mt-1 break-all text-xs text-slate-500">GPS: {userLocation.latitude.toFixed(6)}, {userLocation.longitude.toFixed(6)}</p>}
                 </div>
                 <a href={mapsUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:text-blue-900">↗ View hospital location on map</a>
               </div>
