@@ -19,6 +19,7 @@ const NAV_LINKS = [
   { href: "/apt", label: "Appointments", description: "Daily OP queue and follow-ups", icon: "🗓" },
   { href: "/dcard", label: "Discharge Card", description: "Templates and exported summaries", icon: "📄" },
   { href: "/ipd-master", label: "IPD Master", description: "Hospital, wards, doctors, and services", icon: "⚙️" },
+  { href: "/mr-master", label: "MR Master", description: "Medical representative appointment settings", icon: "🩺" },
 ];
 
 export default function AppHeader({ children }: AppHeaderProps) {
