@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "@/lib/store";
 
+type AppointmentEntry = { id: string; mr_name: string; phone: string; appointment_date: string; checkin_start_time: string; mr_visit_time: string; latitude: number | null; longitude: number | null; location_accuracy_m: number | null; status: string; created_at: string; };
+
 type Settings = {
   companyId: string;
   companyName: string;
@@ -31,6 +33,9 @@ export default function MrMasterPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [appointments, setAppointments] = useState<AppointmentEntry[]>([]);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false);
+  const [appointmentsError, setAppointmentsError] = useState("");
 
   useEffect(() => {
     setUserId(sessionStorage.getItem("userId") ?? localStorage.getItem("userId") ?? "");
@@ -48,6 +53,21 @@ export default function MrMasterPage() {
       })
       .catch((error) => { if (!cancelled) setMessage(error.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [companyId, userId]);
+
+  useEffect(() => {
+    if (!companyId || !userId) return;
+    let cancelled = false;
+    setAppointmentsLoading(true);
+    fetch(`/api/mr-master/appointments?companyId=${encodeURIComponent(companyId)}&userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Could not load appointment entries.");
+        if (!cancelled) setAppointments(Array.isArray(data.appointments) ? data.appointments : []);
+      })
+      .catch((error) => { if (!cancelled) setAppointmentsError(error.message || "Could not load appointment entries."); })
+      .finally(() => { if (!cancelled) setAppointmentsLoading(false); });
     return () => { cancelled = true; };
   }, [companyId, userId]);
 
@@ -133,6 +153,35 @@ export default function MrMasterPage() {
               <label><span className={labelCls}>Latitude</span><input type="number" step="any" min="-90" max="90" placeholder="17.3297" value={settings.latitude} onChange={(e) => update("latitude", e.target.value)} className={inputCls} /></label>
               <label><span className={labelCls}>Longitude</span><input type="number" step="any" min="-180" max="180" placeholder="76.8343" value={settings.longitude} onChange={(e) => update("longitude", e.target.value)} className={inputCls} /></label>
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-neutral-800 bg-neutral-900/70 p-5 sm:p-6">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="font-semibold">MR appointment entries</h2><p className="mt-1 text-sm text-neutral-400">All submitted bookings grouped by appointment date.</p></div>
+              <button type="button" onClick={() => {
+                setAppointmentsLoading(true); setAppointmentsError("");
+                fetch(`/api/mr-master/appointments?companyId=${encodeURIComponent(companyId)}&userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+                  .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.message || "Refresh failed."); setAppointments(data.appointments ?? []); })
+                  .catch((error) => setAppointmentsError(error.message))
+                  .finally(() => setAppointmentsLoading(false));
+              }} disabled={appointmentsLoading} className="rounded-xl border border-neutral-700 px-4 py-2 text-sm font-semibold hover:bg-neutral-800 disabled:opacity-50">{appointmentsLoading ? "Refreshing…" : "Refresh entries"}</button>
+            </div>
+            {appointmentsError && <p role="alert" className="mb-3 rounded-lg bg-red-950/50 p-3 text-sm text-red-300">{appointmentsError}</p>}
+            {appointmentsLoading && appointments.length === 0 ? <p className="text-sm text-neutral-400">Loading appointment entries…</p> :
+              appointments.length === 0 ? <p className="rounded-xl border border-dashed border-neutral-700 px-4 py-7 text-center text-sm text-neutral-400">No appointment entries yet.</p> :
+              settings.availableDates.concat(appointments.map((entry) => entry.appointment_date.slice(0, 10))).filter((date, index, all) => all.indexOf(date) === index).sort().map((date) => {
+                const entries = appointments.filter((entry) => entry.appointment_date.slice(0, 10) === date);
+                return <div key={date} className="mb-4 overflow-hidden rounded-xl border border-neutral-800 last:mb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-800/70 px-4 py-3">
+                    <p className="font-semibold">{formatDate(date)}</p>
+                    <span className="text-xs text-neutral-300">{entries.length} booking{entries.length === 1 ? "" : "s"} / {settings.dailySlotLimit} daily slots</span>
+                  </div>
+                  {entries.length ? <div className="divide-y divide-neutral-800">{entries.map((entry) => <div key={entry.id} className="grid gap-2 px-4 py-4 sm:grid-cols-2">
+                    <div><p className="font-semibold">{entry.mr_name}</p><p className="mt-1 text-sm text-neutral-400">{entry.phone}</p><p className="mt-1 text-xs text-neutral-500">ID: {entry.id.slice(0, 8).toUpperCase()}</p></div>
+                    <div className="sm:text-right"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === "confirmed" ? "bg-emerald-500/10 text-emerald-300" : entry.status === "cancelled" ? "bg-red-500/10 text-red-300" : "bg-amber-500/10 text-amber-300"}`}>{entry.status}</span><p className="mt-2 text-xs text-neutral-400">Check-in {entry.checkin_start_time?.slice(0, 5)} · Visit {entry.mr_visit_time?.slice(0, 5)}</p><p className="mt-1 text-xs text-neutral-500">GPS ±{entry.location_accuracy_m == null ? "—" : Math.round(entry.location_accuracy_m) + " m"}</p></div>
+                  </div>)}</div> : <p className="px-4 py-4 text-sm text-neutral-500">No bookings for this date.</p>}
+                </div>;
+              })}
           </section>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
