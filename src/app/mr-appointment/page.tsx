@@ -15,7 +15,6 @@ type Hospital = {
   latitude: number;
   longitude: number;
   availableDates: string[];
-  departments: string[];
 };
 
 const makeDate = (daysAhead: number) => {
@@ -39,7 +38,6 @@ const HOSPITALS: Hospital[] = [
     latitude: 17.3297,
     longitude: 76.8343,
     availableDates: [makeDate(1), makeDate(2), makeDate(4), makeDate(5)],
-    departments: ["General Medicine", "Cardiology", "Orthopaedics", "Paediatrics"],
   },
   {
     id: "northside",
@@ -54,7 +52,6 @@ const HOSPITALS: Hospital[] = [
     latitude: 17.3412,
     longitude: 76.851,
     availableDates: [makeDate(1), makeDate(3), makeDate(4), makeDate(6)],
-    departments: ["General Medicine", "Dermatology", "Gynaecology"],
   },
 ];
 
@@ -91,8 +88,6 @@ export default function MrAppointmentPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [organisation, setOrganisation] = useState("");
-  const [speciality, setSpeciality] = useState("");
-  const [purpose, setPurpose] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
@@ -144,7 +139,6 @@ export default function MrAppointmentPage() {
                 <div><p className="text-xs text-slate-500">Date</p><p className="mt-1 font-medium">{formatDate(selectedDate)}</p></div>
                 <div><p className="text-xs text-slate-500">Time</p><p className="mt-1 font-medium">{formatTime(selectedTime)}</p></div>
                 <div><p className="text-xs text-slate-500">Organisation</p><p className="mt-1 font-medium">{organisation}</p></div>
-                <div><p className="text-xs text-slate-500">Speciality</p><p className="mt-1 font-medium">{speciality}</p></div>
               </div>
             </div>
             <button type="button" onClick={() => setSaved(false)} className="mt-6 w-full rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-700">Back to appointment form</button>
@@ -192,15 +186,9 @@ export default function MrAppointmentPage() {
                   <span className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-slate-600">{hospital.city}</span>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  <div><p className="text-xs text-slate-500">Visiting hours</p><p className="mt-1 text-sm font-semibold">{formatTime(hospital.startTime)} – {formatTime(hospital.endTime)}</p></div>
-                  <div><p className="text-xs text-slate-500">Slot duration</p><p className="mt-1 text-sm font-semibold">{hospital.slotDuration} minutes</p></div>
                   <div><p className="text-xs text-slate-500">Daily capacity left</p><p className="mt-1 text-sm font-semibold text-emerald-700">{remaining} of {hospital.dailyLimit}</p></div>
                 </div>
                 <a href={mapsUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:text-blue-900">↗ View hospital location on map</a>
-              </div>
-              <div className="mt-4">
-                <p className="mb-2 text-sm font-medium text-slate-700">Available departments</p>
-                <div className="flex flex-wrap gap-2">{hospital.departments.map((department) => <span key={department} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs text-slate-600">{department}</span>)}</div>
               </div>
             </section>
 
@@ -243,8 +231,6 @@ export default function MrAppointmentPage() {
                 <label className="sm:col-span-2"><span className="mb-2 block text-sm font-medium text-slate-700">Full name</span><input required value={name} onChange={(event) => setName(event.target.value)} placeholder="Enter your full name" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" /></label>
                 <label><span className="mb-2 block text-sm font-medium text-slate-700">Mobile number</span><input required inputMode="numeric" maxLength={10} value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="10-digit mobile number" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" /></label>
                 <label><span className="mb-2 block text-sm font-medium text-slate-700">Company / organisation</span><input required value={organisation} onChange={(event) => setOrganisation(event.target.value)} placeholder="Your company name" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" /></label>
-                <label><span className="mb-2 block text-sm font-medium text-slate-700">Product speciality</span><input required value={speciality} onChange={(event) => setSpeciality(event.target.value)} placeholder="e.g. Cardiology" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" /></label>
-                <label><span className="mb-2 block text-sm font-medium text-slate-700">Visit purpose <span className="font-normal text-slate-400">(optional)</span></span><input value={purpose} onChange={(event) => setPurpose(event.target.value)} placeholder="Brief reason for visit" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" /></label>
               </div>
             </section>
             {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
