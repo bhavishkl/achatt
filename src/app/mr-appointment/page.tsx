@@ -8,6 +8,7 @@ type Hospital = {
   address: string;
   city: string;
   startTime: string;
+  visitTime: string;
   endTime: string;
   slotDuration: number;
   dailyLimit: number;
@@ -31,6 +32,7 @@ const HOSPITALS: Hospital[] = [
     address: "Station Road, Kalaburagi",
     city: "Kalaburagi",
     startTime: "09:00",
+    visitTime: "10:00",
     endTime: "13:00",
     slotDuration: 15,
     dailyLimit: 16,
@@ -45,6 +47,7 @@ const HOSPITALS: Hospital[] = [
     address: "Sedam Road, Kalaburagi",
     city: "Kalaburagi",
     startTime: "10:00",
+    visitTime: "11:00",
     endTime: "14:00",
     slotDuration: 20,
     dailyLimit: 12,
@@ -138,6 +141,7 @@ export default function MrAppointmentPage() {
                 <div><p className="text-xs text-slate-500">Mobile</p><p className="mt-1 font-medium">{phone}</p></div>
                 <div><p className="text-xs text-slate-500">Date</p><p className="mt-1 font-medium">{formatDate(selectedDate)}</p></div>
                 <div><p className="text-xs text-slate-500">Time</p><p className="mt-1 font-medium">{formatTime(selectedTime)}</p></div>
+                <div><p className="text-xs text-slate-500">MR visit time</p><p className="mt-1 font-medium">{formatTime(hospital.visitTime)}</p></div>
                 <div><p className="text-xs text-slate-500">Organisation</p><p className="mt-1 font-medium">{organisation}</p></div>
               </div>
             </div>
@@ -188,6 +192,7 @@ export default function MrAppointmentPage() {
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div><p className="text-xs text-slate-500">Daily capacity left</p><p className="mt-1 text-sm font-semibold text-emerald-700">{remaining} of {hospital.dailyLimit}</p></div>
                   <div><p className="text-xs text-slate-500">Appointment check-in starts at</p><p className="mt-1 text-sm font-semibold">{formatTime(hospital.startTime)}</p></div>
+                  <div><p className="text-xs text-slate-500">MR visit time</p><p className="mt-1 text-sm font-semibold">{formatTime(hospital.visitTime)}</p></div>
                 </div>
                 <a href={mapsUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:text-blue-900">↗ View hospital location on map</a>
               </div>
