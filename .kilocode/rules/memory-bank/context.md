@@ -186,3 +186,5 @@
   - Added `POST /api/mr-appointment/book` for validated booking requests and updated `GET /api/mr-appointment/hospitals` to include live booked/remaining slot counts.
   - Rebuilt `/mr-appointment` with date-level availability, booking form, name/mobile/place inputs, optional user-triggered GPS capture, submission feedback, and booking confirmation.
   - Migration source: `migrations/20261215_create_mr_appointment_entries.sql`; migration applied to the Achatt Supabase project.
+
+- GPS booking enforcement update: MR appointment form no longer asks for city/place. Booking requires browser GPS with reported accuracy <=100 metres AND server-side distance <=100 metres from the hospital coordinates stored in `mr_master`. The server/database validates both; missing hospital coordinates block booking. `mr_appointments.location_accuracy_m` stores reported GPS accuracy. MR Master has a company-authorized API and UI list of all booking entries grouped by appointment date, including MR name, phone, status, check-in/visit times, and GPS accuracy. Migration source: `migrations/20261215_require_mr_booking_gps_within_100m.sql`.
