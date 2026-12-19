@@ -16,6 +16,9 @@ import AddAdvanceModal, {
 } from "@/components/AddAdvanceModal";
 import { useAppStore } from "@/lib/store";
 import { currentTimeValue } from "@/components/add-bill-modal/utils";
+import { buildBillReceiptHtml } from "@/components/add-bill-modal/bill-receipt";
+import { openPendingPrintWindow, openBillPrintWindow } from "@/components/add-bill-modal/print";
+import type { Company } from "@/lib/types";
 
 function PatientsTableSkeleton() {
   return (
@@ -202,6 +205,41 @@ export default function Home() {
     setIsBillModalOpen(true);
   };
 
+  const printBillReceipt = async (patientId: string, billId: string) => {
+    const patient = patients.find((p) => p.id === patientId);
+    const bill = patient?.bills?.find((b) => b.id === billId);
+    if (!patient || !bill || !companyId) return;
+
+    const paidCash = bill.paidCash ?? 0;
+    const paidOnline = bill.paidOnline ?? 0;
+    if (paidCash + paidOnline <= 0) {
+      setPatientsError("No cash or online payment is recorded for this bill.");
+      return;
+    }
+
+    const printWindow = openPendingPrintWindow();
+    if (!printWindow) return;
+
+    try {
+      const response = await fetch(`/api/ipd/hospital-info?companyId=${companyId}`);
+      const info = response.ok ? await response.json() : null;
+      const companyProfile = info ? ({
+        name: info.name || "",
+        address: [info.address, info.city, info.state, info.pincode].filter(Boolean).join(", "),
+        emailId: info.email || "",
+        mobileNumber1: info.phone || "",
+        mobileNumber2: info.altPhone || "",
+      } as Company) : null;
+
+      const receiptNo = `BILL-${bill.billNo || bill.id.slice(0, 8).toUpperCase()}`;
+      const html = buildBillReceiptHtml({ patient, bill, paidCash, paidOnline, receiptNo, companyProfile });
+      openBillPrintWindow(html, printWindow);
+    } catch (error) {
+      printWindow.close();
+      setPatientsError(error instanceof Error ? error.message : "Unable to print bill receipt");
+    }
+  };
+
   const handleSaveBill = async (patientId: string, bill: Bill) => {
     setPatientsError("");
     setIsSavingBill(true);
@@ -361,6 +399,7 @@ export default function Home() {
                 onViewBill={openEditBillModal}
                 onAddBill={openBillModal}
                 onEditPatient={openEditPatientModal}
+                onPrintBillReceipt={printBillReceipt}
               />
             )}
 

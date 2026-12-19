@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { Pencil } from "lucide-react";
+import { Pencil, ReceiptText } from "lucide-react";
 import { Patient } from "@/types/patient";
 import { formatDisplayDate, formatDisplayTime } from "@/components/add-bill-modal/utils";
 
@@ -10,6 +10,7 @@ interface DischargedPatientsTableProps {
     onViewBill: (patientId: string, billId: string) => void;
     onAddBill: (patientId: string) => void;
     onEditPatient: (patientId: string) => void;
+    onPrintBillReceipt: (patientId: string, billId: string) => void;
 }
 
 type SortField = 'regNo' | 'name' | 'wardDetails' | 'admissionDate' | 'dischargeDate' | 'totalBill';
@@ -39,6 +40,7 @@ export default function DischargedPatientsTable({
     onViewBill,
     onAddBill,
     onEditPatient,
+    onPrintBillReceipt,
 }: DischargedPatientsTableProps) {
     // Search
     const [search, setSearch] = useState('');
@@ -286,18 +288,32 @@ export default function DischargedPatientsTable({
                                             <div className="flex flex-col gap-1">
                                                 {patient.bills && patient.bills.length > 0 ? (
                                                     <>
-                                                        {patient.bills.map((bill) => (
-                                                            <button
-                                                                key={bill.id}
-                                                                onClick={() => onViewBill(patient.id, bill.id)}
-                                                                className="text-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-300 px-2 py-1 rounded border border-neutral-700 w-fit flex items-center gap-2 transition-colors"
-                                                            >
-                                                                {bill.billNo && <span className="text-blue-400 font-mono font-medium">#{bill.billNo}</span>}
-                                                                <span className="text-neutral-500">{formatDisplayDate(bill.date)}</span>
-                                                                <span>₹{bill.totalAmount.toLocaleString()}</span>
-                                                                <span className="text-neutral-500">👁</span>
-                                                            </button>
-                                                        ))}
+                                                        {patient.bills.map((bill) => {
+                                                            const paidAmount = (bill.paidCash ?? 0) + (bill.paidOnline ?? 0);
+                                                            return (
+                                                                <div key={bill.id} className="flex flex-wrap items-center gap-2">
+                                                                    <button
+                                                                        onClick={() => onViewBill(patient.id, bill.id)}
+                                                                        className="text-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-300 px-2 py-1 rounded border border-neutral-700 w-fit flex items-center gap-2 transition-colors"
+                                                                    >
+                                                                        {bill.billNo && <span className="text-blue-400 font-mono font-medium">#{bill.billNo}</span>}
+                                                                        <span className="text-neutral-500">{formatDisplayDate(bill.date)}</span>
+                                                                        <span>₹{bill.totalAmount.toLocaleString()}</span>
+                                                                        <span className="text-neutral-500">View</span>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => onPrintBillReceipt(patient.id, bill.id)}
+                                                                        disabled={paidAmount <= 0}
+                                                                        className="inline-flex items-center gap-1 rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-emerald-400 hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40"
+                                                                        title={paidAmount > 0 ? "Print payment receipt" : "No bill payment recorded"}
+                                                                    >
+                                                                        <ReceiptText className="h-3.5 w-3.5" />
+                                                                        Print Receipt
+                                                                    </button>
+                                                                </div>
+                                                            );
+                                                        })}
                                                         <span className="text-sm text-neutral-400 font-medium">
                                                             Total: ₹{patient.bills.reduce((sum, b) => sum + b.totalAmount, 0).toLocaleString()}
                                                         </span>
